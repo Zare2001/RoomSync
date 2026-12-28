@@ -12,7 +12,7 @@ Play your Spotify on several MacBooks in one room, in time with each other. One 
 ## Connect the other MacBooks
 
 1. Join the same Wi-Fi. Guest networks often stop devices from seeing each other, so use the normal one or a phone hotspot.
-2. Open the `https://...` address shown in the Terminal window. Chrome is recommended.
+2. Press **Add device** at the top right: scan the QR code with a phone, or type the address on another laptop. Chrome is recommended.
 3. The browser warns about the certificate, because your own laptop made it. Check that the address is the one from the Terminal window, then click **Advanced** and **Proceed**.
 4. If macOS asks whether Chrome may find devices on the local network, choose **Allow**.
 5. Join on the page, so the browser may play sound.
@@ -69,13 +69,13 @@ Drag each laptop to where it stands in the room, and drag the listening point to
 
 Sound needs about 3 ms per metre, so it cannot line up exactly everywhere at once. Away from the best place a few milliseconds of difference remain, which is normally not heard as an echo.
 
-## Calibrate
+## Tune the room
 
-Calibration measures the real speaker delay of each laptop and its distance to the others. It times the direct sound, not the reflections from the walls, and reports strong reflections it finds.
+Each laptop chirps a few times and listens to the others. RoomSync then knows the real delay, loudness and place of every device. It times the direct sound, not the reflections from the walls.
 
-1. Allow the microphone on every laptop, turn the volume up to about 60% and use the built-in speakers.
-2. Keep the page in front on every laptop, keep the room quiet and start the calibration.
-3. Each laptop chirps a few times. Timing and map positions are then set for you.
+1. Press **Tune the room** on the right and allow the microphone on every laptop. Use the built-in speakers at about 60% volume.
+2. Keep the page in front on every laptop, keep the room quiet and start.
+3. If the map comes out turned or mirrored, use the buttons under it. Sound tells distances, not directions.
 
 Play `Click test` to check: at the listening point you should hear one click, not two.
 
@@ -83,7 +83,7 @@ Play `Click test` to check: at the listening point you should hear one click, no
 
 1. On the phone, on the same Wi-Fi, open the same address and switch on **This device only listens**, then join. It plays no music.
 2. Put it where your head will be. Allow its microphone.
-3. For the place on the map as well: allow the microphone on every laptop (Calibrate, Set up). This takes three laptops.
+3. For the place on the map as well: allow the microphone on at least three laptops (**Tune the room**). This takes three laptops.
 4. Press **Tune the room to this spot**. The laptops chirp; then RoomSync checks the result and shows how far apart they arrive. Moved the phone? Tune again.
 
 Keep the phone's screen on while it measures. Any laptop can do this too: **Use as listening spot** in the list.
@@ -92,12 +92,16 @@ Keep the phone's screen on while it measures. Any laptop can do this too: **Use 
 
 Each measurement also hears how loud every laptop is, whatever its volume setting, and turns the louder ones down to the quietest. Changed a laptop's volume keys? Measure again. If one is much quieter, turn that one up first. **Match loudness** switches this off.
 
+## Light and dark
+
+The button at the top right switches between Auto (follows the Mac), Light and Dark. Each device keeps its own choice.
+
 ## Troubleshooting
 
 - **The page does not open on another MacBook**: check that both use the same Wi-Fi, turn off VPNs, and check System Settings > Network > Firewall and Privacy & Security > Local Network.
 - **The address stopped working**: it can change with the network. Look at the Terminal window or restart.
 - **"Port already in use"**: RoomSync is already running in another window. Close that one.
-- **Echo or a late laptop**: use built-in speakers, not Bluetooth or AirPlay, and calibrate again.
+- **Echo or a late laptop**: use built-in speakers, not Bluetooth or AirPlay, and tune the room again.
 - **Music stops on a laptop**: keep it plugged in with the lid open and the page visible.
 - **No microphone**: click the icon left of the address and allow it, then reload. Also check System Settings > Privacy & Security > Microphone.
 

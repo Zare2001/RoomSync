@@ -344,7 +344,7 @@ addEventListener('pointerdown', () => { awake(); stayAwake(); });
 $('stage').addEventListener('dblclick', fullscreen);
 $('full').onclick = fullscreen;
 $('play').onclick = () => setPlay(wantsPlay());
-$('seek').oninput = () => { seeking = true; $('time').textContent = clockText(+$('seek').value); awake(); };
+$('seek').oninput = () => { seeking = true; $('time').textContent = clockText(+$('seek').value); drawControls(); awake(); };
 $('seek').onchange = () => { seeking = false; askedAt = performance.now(); send({ t: 'movie', action: 'seek', position: +$('seek').value }); };
 $('subsPick').onchange = () => { const v = $('subsPick').value; send({ t: 'movie', action: 'subs', index: v === '' ? null : +v }); $('subsPick').blur(); };
 
@@ -363,6 +363,7 @@ function drawControls() {
     $('seek').setAttribute('aria-valuetext', clockText(p));
     $('time').textContent = clockText(p);
   }
+  $('seek').style.setProperty('--done', `${(+$('seek').value / (+$('seek').max || 1)) * 100}%`);
   $('total').textContent = clockText(m.duration || 0);
   const list = (entry()?.subs || []).filter((s) => s.text);
   const key = JSON.stringify(list);

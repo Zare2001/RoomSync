@@ -1,8 +1,11 @@
 // Party / Movie panel and the speaker test. app.js owns the connection, the engine and the footer player.
 import { roles } from './spatial.js';
+import { el } from './map.js';
 
 const $ = id => document.getElementById(id);
 const setText = (n, s) => { if (n.textContent !== s) n.textContent = s; };
+// A file name may break after each underscore.
+const setName = (n, s) => { if (n.textContent !== s) n.replaceChildren(...s.split(/(?<=_)/).flatMap((t, i) => i ? [document.createElement('wbr'), t] : [t])); };
 const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const wrap = d => ((d % 360) + 360) % 360;
@@ -16,6 +19,27 @@ function language(code) {
   try { return langNames?.of(code) || code; } catch { return code; }
 }
 const soundName = a => { const bed = a.channels >= 8 ? '7.1' : a.channels >= 6 ? '5.1' : ''; return a.atmos ? `Atmos ${bed || '5.1'} bed` : bed || (a.channels === 1 ? 'Mono' : 'Stereo'); };
+
+/** A poster drawn from the title: the same title always gets the same picture. */
+function poster(title) {
+  let h = 2166136261; for (const c of title) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+  const pick = n => { h = Math.imul(h ^ h >>> 15, 2246822519) >>> 0; return h % n; };
+  const hue = pick(360), other = hue + 35 + pick(150), svg = el('svg', { viewBox: '0 0 80 100', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' });
+  const sky = `hsl(${hue} 38% 24%)`, mid = `hsl(${hue} 40% 38%)`, lit = `hsl(${other} 48% 70%)`, deep = `hsl(${hue} 42% 15%)`, x = 22 + pick(36), y = 30 + pick(18);
+  el('rect', { width: 80, height: 100, fill: sky }, svg);
+  const kind = pick(4);
+  if (kind === 0) { // a sun over hills
+    el('circle', { cx: x, cy: y, r: 15 + pick(7), fill: lit }, svg);
+    el('path', { d: `M0 ${62 + pick(8)}Q22 ${44 + pick(12)} 44 64T80 58V100H0Z`, fill: mid }, svg); el('path', { d: `M0 80Q30 ${62 + pick(10)} 80 84V100H0Z`, fill: deep }, svg);
+  } else if (kind === 1) for (let i = 5; i > 0; i--) el('circle', { cx: x, cy: y + 14, r: i * 12, fill: i === 1 ? lit : i % 2 ? mid : deep }, svg); // rings
+  else if (kind === 2) { // a beam of light
+    el('path', { d: `M${x} -4L-12 100H${46 + pick(20)}Z`, fill: mid }, svg); el('path', { d: `M${x} -4L16 100H${34 + pick(8)}Z`, fill: lit }, svg); el('path', { d: 'M0 88H80V100H0Z', fill: deep }, svg);
+  } else { // a town at night
+    el('circle', { cx: x, cy: 24, r: 9, fill: lit }, svg);
+    for (let i = 0; i < 6; i++) { const t = 40 + pick(34); el('rect', { x: i * 14 - 2, y: t, width: 15, height: 100 - t, fill: i % 2 ? mid : deep }, svg); el('rect', { x: i * 14 + 3, y: t + 7, width: 3, height: 5, fill: lit }, svg); }
+  }
+  return svg;
+}
 
 /** The order of the speaker test: from the left front round to the right, then behind and back. */
 export function testOrder(devices, room) {
@@ -124,7 +148,7 @@ export class ScenePanel {
     $('mvTools').hidden = !noTools; $('mvFiles').hidden = noTools;
     $('mvNow').hidden = !m;
     if (m) {
-      setText($('mvTitle'), m.title || m.id);
+      setName($('mvTitle'), m.title || m.id);
       const screen = devices.find(d => d.id === m.screen);
       setText($('mvScreen'), screen ? `The movie window is open on ${screen.id === myId ? 'this laptop' : screen.name}.` : 'Press this on the laptop with the monitor. Drag the window to the monitor, then double-click it for full screen.');
       this.options($('mvAudio'), (info?.audio || []).map((a, i) => ({ value: a.index, text: `${language(a.lang) || a.title || `Track ${i + 1}`}, ${soundName(a)}` })), m.audioTrack, 'No sound');
@@ -170,21 +194,23 @@ export class ScenePanel {
     movies.forEach((m, i) => {
       let r = this.rows.get(m.id);
       if (!r) {
-        r = { li: mk('li'), b: mk('button', 'mv'), title: mk('span', 'mv-title'), meta: mk('span', 'mv-meta'), msg: mk('p', 'error'), bar: mk('progress') };
+        r = { li: mk('li'), b: mk('button', 'mv'), title: mk('span', 'mv-title'), meta: mk('span', 'mv-meta'), msg: mk('p', 'error'), bar: mk('progress'), art: mk('span', 'mv-art'), badge: mk('span', 'badge') };
         r.b.type = 'button'; r.bar.max = 1; r.bar.setAttribute('aria-label', 'Getting the movie ready');
-        r.b.append(r.title, r.meta); r.li.append(r.b, r.bar, r.msg);
+        r.art.append(poster(m.title || m.id), r.badge); r.b.append(r.art, r.title, r.meta); r.li.append(r.b, r.bar, r.msg);
         r.b.onclick = () => this.send({ t: 'movie', action: 'open', id: m.id });
         this.rows.set(m.id, r);
       }
       if (list.children[i] !== r.li) list.insertBefore(r.li, list.children[i] || null);
       const busy = m.state === 'preparing', failed = m.state === 'error';
       const best = (m.audio || []).reduce((a, b) => !a || ((!!b.atmos - !!a.atmos) || b.channels - a.channels) > 0 ? b : a, null);
-      const badge = best && (best.atmos || best.channels >= 6) ? soundName(best) : '';
-      setText(r.title, m.title || m.id);
-      const key = JSON.stringify([m.duration, badge, busy && Math.round((m.progress || 0) * 100), failed]);
+      const badge = !best ? '' : best.atmos ? 'Atmos' : best.channels >= 6 ? soundName(best) : '';
+      setName(r.title, m.title || m.id); r.b.title = m.title || m.id;
+      setText(r.badge, badge); r.badge.hidden = !badge;
+      r.li.classList.toggle('busy', busy); r.li.classList.toggle('failed', failed);
+      const key = JSON.stringify([m.duration, busy && Math.round((m.progress || 0) * 100), failed]);
       if (r.key !== key) {
         r.key = key;
-        r.meta.replaceChildren(...[fmtLength(m.duration), busy ? `Getting ready, ${Math.round((m.progress || 0) * 100)}%` : ''].filter(Boolean).map(t => mk('span', '', t)), ...(badge ? [mk('span', 'badge', badge)] : []));
+        r.meta.replaceChildren(...[fmtLength(m.duration), busy ? `Getting ready, ${Math.round((m.progress || 0) * 100)}%` : ''].filter(Boolean).map(t => mk('span', '', t)));
       }
       r.bar.hidden = !busy; r.bar.value = m.progress || 0;
       r.msg.hidden = !failed; setText(r.msg, failed ? m.message || 'This movie could not be opened.' : '');

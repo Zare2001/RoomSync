@@ -3,7 +3,7 @@ import { AudioEngine } from './engine.js';
 import { Calibrator } from './calib.js';
 import { TabCapture } from './capture.js';
 import { computeDelays, geometricDelays, levelGains, dist, SPEED } from './geom.js';
-import { planFor } from './spatial.js';
+import { planFor, roles } from './spatial.js';
 import { ScenePanel } from './scene.js';
 import { RoomMap, bearing, paintHeat, paintRamp, el, ECHO_MS } from './map.js';
 
@@ -391,6 +391,9 @@ function render() {
   map.update({ devices: playing, room: soundRoom(v.room), myId, chirpId: chirper()?.id, earName: ear ? `${ear.name} listens here` : '' });
   panel.update({ state, ...v, devices: playing, myId });
   renderEar(v, ear);
+  const m = state.movie, sounding = musicLive() ? !!state.live.line && state.live.now?.playing !== false : !!(m?.playing || state.transport.state === 'playing');
+  setAttr(document.documentElement, 'data-playing', sounding && !state.calib?.running);
+  dispatchEvent(new CustomEvent('roomsync:state', { detail: { ...state, myId } }));
   // An old host keeps running after an update until someone restarts it; it would silently ignore new controls.
   const old = state.outdated || (state.room.scene === undefined || state.room.matchLevels === undefined ? 'manual' : null);
   $('outdated').hidden = !old; $('outBtn').hidden = old !== 'button';
@@ -406,9 +409,12 @@ function renderStats(s) {
   const put = (id, x) => { setText($(id), s.count > 1 ? fmtMs(x) : '–'); $(id).classList.toggle('bad', s.count > 1 && x > ECHO_MS); };
   put('rSpot', s.spot); put('rWorst', s.worst); put('rFloor', s.floor);
   const share = Math.min(99, Math.round((s.fusedShare ?? 1) * 100));
-  setText($('verdict'), s.count < 2 ? 'Add a second laptop to see how the sound lines up.'
-    : s.worst <= ECHO_MS ? 'Everywhere in this room the laptops should sound like one source.'
-    : `Magenta areas can sound like an echo. ${share}% of the room is under 20 ms.`);
+  const good = s.count < 2 ? 'idle' : s.worst <= ECHO_MS ? 'good' : s.spot <= ECHO_MS ? 'fair' : 'bad';
+  setAttr($('verdict'), 'data-quality', good);
+  const movie = state?.room.scene === 'movie';
+  setText($('verdict'), good === 'idle' ? 'Add a second device to line up the sound'
+    : movie ? 'Lined up for your seat' : good === 'good' ? 'Sounds like one speaker everywhere in the room'
+    : good === 'fair' ? `In sync at your seat. ${share}% of the room sounds like one speaker` : 'The listening spot can sound like an echo');
 }
 function renderPair({ devices }) {
   const on = onlineOf(devices); let best = null;
@@ -434,11 +440,10 @@ function showUrls(urls) {
 /* laptops */
 const cards = new Map();
 function makeCard(id) {
-  const li = mk('li'), c = { li };
-  const head = mk('div', 'dev-head');
-  c.name = mk('input'); c.name.maxLength = 40; c.name.spellcheck = false; c.name.setAttribute('aria-label', 'Laptop name');
-  c.me = mk('span', 'me', 'This laptop'); c.state = mk('span', 'state');
-  head.append(c.name, c.me, c.state);
+  const li = mk('li', 'dev'), c = { li };
+  c.dot = mk('span', 'dot'); c.dot.setAttribute('role', 'img');
+  c.name = mk('input', 'dev-name'); c.name.maxLength = 40; c.name.spellcheck = false; c.name.setAttribute('aria-label', 'Laptop name');
+  c.sub = mk('p', 'dev-sub');
   c.name.onchange = () => {
     const n = c.name.value.trim(); if (!n) { scheduleRender(); return; }
     patchDevice(id, { name: n });
@@ -471,17 +476,26 @@ function makeCard(id) {
   c.err = stat('Sync error', 'How far this laptop is from the shared time now');
   c.ping = stat('Ping', 'Network round trip to the host laptop');
   c.problem = mk('p', 'problem');
-  c.ear = mk('button', 'btn remove', ''); c.ear.type = 'button';
+  c.ear = mk('button', 'btn', ''); c.ear.type = 'button';
   c.ear.onclick = () => patchDevice(id, { listener: !state.devices.find(d => d.id === id)?.listener });
   c.level = mk('p', 'fine');
   c.earNote = mk('p', 'fine', 'On the listening spot. It plays no music.');
-  c.remove = mk('button', 'btn remove', 'Remove'); c.remove.type = 'button';
+  c.remove = mk('button', 'btn btn-danger', 'Remove'); c.remove.type = 'button';
   c.remove.onclick = () => send({ t: 'remove', id });
-  li.append(head, c.problem, c.earNote, c.volume = row('Volume', c.vol, c.vol, c.volOut), c.level, c.plays = row('Plays', c.chan, c.chan), c.fine = row('Fine tune', c.trim, box), c.stats = stats, c.ear, c.remove);
+  c.vol.className = 'vol'; c.volOut.className = 'vol-out'; c.vol.setAttribute('aria-label', 'Volume');
+  c.more = mk('button', 'dev-more'); c.more.type = 'button'; c.more.setAttribute('aria-expanded', 'false');
+  const svg = el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); el('path', { d: 'M6 9l6 6 6-6' }, svg); c.more.append(svg);
+  const ident = mk('div', 'dev-id'), main = mk('div', 'dev-main'), acts = mk('div', 'dev-actions');
+  ident.append(c.name, c.sub); main.append(c.dot, ident, c.vol, c.volOut, c.more);
+  acts.append(c.ear, c.remove);
+  c.extra = mk('div', 'dev-extra'); c.extra.id = 'more-' + id; c.extra.hidden = true; c.more.setAttribute('aria-controls', c.extra.id);
+  c.extra.append(c.earNote, c.level, c.plays = row('Plays', c.chan, c.chan), c.fine = row('Fine tune', c.trim, box), c.stats = stats, acts);
+  c.more.onclick = () => { const open = c.extra.hidden; c.extra.hidden = !open; li.classList.toggle('open', open); setAttr(c.more, 'aria-expanded', open); };
+  li.append(main, c.problem, c.extra);
   return c;
 }
 function renderDevices({ devices, room }) {
-  const list = $('devices'), on = onlineOf(devices), delays = on.length ? computeDelays(on, soundRoom(room)) : {};
+  const list = $('devices'), on = onlineOf(devices), delays = on.length ? computeDelays(on, soundRoom(room)) : {}, places = room.scene === 'movie' ? roles(on, room) : {};
   const order = [...devices].sort((a, b) => (b.id === myId) - (a.id === myId) || b.online - a.online);
   const busy = list.contains(document.activeElement) && document.activeElement.matches('input,select');
   order.forEach((d, i) => {
@@ -491,17 +505,16 @@ function renderDevices({ devices, room }) {
     if (list.children[i] !== c.li && (!c.li.isConnected || !busy)) list.insertBefore(c.li, list.children[i] || null);
     const live = document.activeElement;
     setInput(c.name, d.name ?? '');
-    c.me.hidden = d.id !== myId;
-    setText(c.state, !d.online ? 'Offline' : state.transport.waitingFor?.includes(d.id) ? 'Loading' : 'Online');
-    c.state.classList.toggle('off', !d.online);
+    const loading = d.online && state.transport.waitingFor?.includes(d.id);
+    c.li.classList.toggle('me', d.id === myId); c.li.classList.toggle('off', !d.online); c.li.classList.toggle('listens', !!d.listener);
+    setAttr(c.more, 'aria-label', `More for ${d.name || 'this device'}`);
     const vol = Math.round((d.volume ?? 1) * 100);
     if (!edits.get(`d:${d.id}:volume`)?.held && +c.vol.value !== vol) c.vol.value = vol;
     setText(c.volOut, vol + '%');
-    c.volume.title = room.matchLevels !== false && d.level < 0 ? `Loudness matched: ${d.level.toFixed(1)} dB` : '';
     setText(c.level, num(d.level) && d.level < -0.1 && !d.listener ? (room.matchLevels !== false ? `Turned down ${(-d.level).toFixed(1)} dB to match the others` : `${(-d.level).toFixed(1)} dB louder than the quietest`) : '');
     c.level.hidden = !c.level.textContent;
     setText(c.ear, d.listener ? 'Play music on it instead' : 'Use as listening spot');
-    c.earNote.hidden = !d.listener; c.volume.hidden = c.fine.hidden = c.stats.hidden = !!d.listener;
+    c.earNote.hidden = !d.listener; c.vol.hidden = c.volOut.hidden = c.fine.hidden = c.stats.hidden = !!d.listener; c.vol.disabled = !d.online;
     c.plays.hidden = d.listener || room.scene === 'movie' || room.effect === '8d'; // then the place in the room decides
     if (live !== c.chan) c.chan.value = d.channel || 'stereo';
     setInput(c.trim, (+d.trim || 0).toFixed(1));
@@ -512,6 +525,11 @@ function renderDevices({ devices, room }) {
     setText(c.problem, st.audio === 'blocked' ? 'Sound is blocked. Click the page on that laptop.'
       : performance.now() - c.silentAt > 5000 && 'sounding' in st ? 'Receives no sound. Reload the page on that laptop.' : '');
     c.problem.hidden = !c.problem.textContent;
+    const mood = !d.online ? 'off' : c.problem.textContent ? 'bad' : loading ? 'wait' : 'ok';
+    setAttr(c.dot, 'data-state', mood); setAttr(c.dot, 'aria-label', { off: 'Offline', bad: 'Needs attention', wait: 'Loading', ok: 'Connected' }[mood]);
+    const what = !d.online ? 'Offline' : loading ? 'Loading' : d.listener ? 'Listening spot, silent'
+      : room.scene === 'movie' ? places[d.id]?.label || '' : st.sounding ? 'Playing' : 'Ready';
+    setText(c.sub, [d.id === myId ? 'This device' : '', what].filter(Boolean).join(' · '));
     setText(c.delay, fmtMs(delays[d.id]));
     const playing = st.playing && num(st.errMs);
     setText(c.err, playing ? fmtMs(Math.abs(st.errMs)) : '–'); c.err.classList.toggle('bad', !!playing && Math.abs(st.errMs) > 5);
@@ -635,7 +653,7 @@ function renderCalib({ devices }) {
   $('micBtn').hidden = micOk;
   // With a device on the listening spot only its microphone is a must; the others' tell where everything stands.
   $('calStart').disabled = speakers.length < 2 || (ear ? missing.includes(ear) : missing.length > 0);
-  setText($('calStart'), ear ? 'Tune the room to the listening spot' : 'Start measuring');
+  setText($('calStart'), ear ? 'Tune to the listening spot' : 'Start measuring');
   $('calCheck').hidden = !ear; $('calCheck').disabled = $('calStart').disabled;
   setText($('calWhy'), speakers.length >= 2 && ear && !missing.includes(ear) && missing.length ? `Ready. Allow the mic on ${names(missing.map(d => d.name))} too, then ${ear.name} is also found on the map.` : speakers.length < 2 ? 'You need at least two laptops.' : missing.length ? `Still missing: ${names(missing.map(d => d.name))}.` : 'All mics are ready. Music will pause while it measures.');
   const last = state.calib?.last;
@@ -665,10 +683,10 @@ function renderEar({ devices }, ear) {
   $('earTune').disabled = $('earCheck').disabled = !micOk || speakers.length < 2 || running;
   const problem = !ws || ws.readyState !== WebSocket.OPEN ? 'Connection lost. Reconnecting…' : !engine.running ? 'This page was paused. Tap anywhere to go on.' : '';
   if (problem) $('earTune').disabled = $('earCheck').disabled = true;
-  setText($('earNow'), problem || (running ? (state.calib?.step > 2 ? 'One last measurement to be sure. Keep quiet…' : state.calib?.checking ? 'Step 2 of 2: checking the result. Keep quiet…' : 'Step 1 of 2: listening to the laptops. Keep quiet…') : !micOk ? 'First allow the microphone.' : last ? last.message : 'Ready.'));
+  setText($('earNow'), problem || (running ? (state.calib?.step > 2 ? 'One last measurement to be sure. Keep quiet…' : state.calib?.checking ? 'Step 2 of 2: checking the result. Keep quiet…' : 'Step 1 of 2: listening to the laptops. Keep quiet…') : !micOk ? 'First allow the microphone.' : last ? (last.ok ? shortResult(last.message).replace(/^In tune\. /, '') : last.message) : 'Ready.'));
   $('earNow').classList.toggle('error', !running && micOk && !!last && !last.ok);
   setText($('earHint'), speakers.length < 2 ? 'At least two laptops must be in the room.'
-    : quiet.length > speakers.length - 3 && quiet.length ? `To place everything on the map as well, allow the mic on ${names(quiet.map(d => d.name))} (Calibrate, Set up).`
+    : quiet.length > speakers.length - 3 && quiet.length ? `To place everything on the map as well, allow the mic on ${names(quiet.map(d => d.name))} (under “Tune the room” on each).`
     : 'All laptops can listen too, so everything is placed on the map. Moved something? Tune again.');
   if (awakeFailed) $('earHint').textContent += ' Keep the screen on while it measures.';
 }
@@ -719,11 +737,17 @@ async function runCalibration(m) {
   if (rec && !slots?.length && calibrator.error) toast(calibrator.error, 9000);
   if (rec && calibRun?.runId === m.runId) send({ t: 'calibResult', runId: m.runId, slots: slots || [] });
 }
+/** What matters most of a good result; the whole text stays under "Last result". */
+function shortResult(text) {
+  const parts = text.match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]+/g)?.map(p => p.trim()) || [text];
+  const keep = parts.filter(p => /much quieter|arrive within|averaged/.test(p));
+  return keep.length ? `In tune. ${keep.join(' ')}` : parts[0];
+}
 function finishCalibration(m) {
   if (calibRun && m.runId && m.runId !== calibRun.runId) return;
-  calibRun = null; openCalib(!m.ok); if (m.ok) $('echoes').open = true;
+  calibRun = null; openCalib(!m.ok);
   scheduleRender();
-  if (m.message && !iListen()) toast(m.message, 9000); // the listening device shows it on its own page
+  if (m.message && !iListen()) toast(m.ok ? shortResult(m.message) : m.message, m.ok ? 6000 : 12000); // the listening device shows it on its own page
 }
 
 /* ---------- events ---------- */
@@ -798,7 +822,7 @@ function wire() {
 /* ---------- join ---------- */
 function drawJoin() {
   if (joined) return;
-  const w = 9, h = 9 * innerHeight / innerWidth, room = { w, h, mode: 'spot', listen: { x: w * .72, y: h * .5 } };
+  const k = 9 / Math.max(innerWidth, innerHeight), w = innerWidth * k, h = innerHeight * k, room = { w, h, mode: 'spot', listen: { x: w * .72, y: h * .5 } };
   const ds = [[.5, .12], [.97, .3], [.7, .95]].map(([x, y], i) => ({ id: 'j' + i, x: x * w, y: y * h, trim: 0, online: true }));
   try { paintHeat($('joinChart'), ds, geometricDelays(ds, room), room, Math.min(1400, innerWidth)); } catch (e) { console.warn(e); }
 }
