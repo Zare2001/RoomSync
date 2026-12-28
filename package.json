@@ -1,0 +1,1 @@
+{"name":"roomsync","version":"1.0.0","private":true,"description":"Play music on several laptops in one room, in sync.","main":"server.js","scripts":{"start":"node server.js","test":"node --test test/*.test.js"},"engines":{"node":">=18"},"dependencies":{"ws":"^8.18.0"}}

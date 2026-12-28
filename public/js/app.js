@@ -1,0 +1,824 @@
+import { ClockSync } from './clock.js';
+import { AudioEngine } from './engine.js';
+import { Calibrator } from './calib.js';
+import { TabCapture } from './capture.js';
+import { computeDelays, geometricDelays, levelGains, dist, SPEED } from './geom.js';
+import { planFor } from './spatial.js';
+import { ScenePanel } from './scene.js';
+import { RoomMap, bearing, paintHeat, paintRamp, el, ECHO_MS } from './map.js';
+
+const $ = id => document.getElementById(id);
+const setText = (n, s) => { if (n.textContent !== s) n.textContent = s; };
+const setAttr = (n, k, v) => { if (n.getAttribute(k) !== String(v)) n.setAttribute(k, v); };
+const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const num = v => typeof v === 'number' && Number.isFinite(v);
+const store = {
+  get(area, k) { try { return window[area].getItem(k); } catch { return null; } },
+  set(area, k, v) { try { window[area].setItem(k, v); } catch { /* private mode */ } },
+};
+const fmtTime = s => { if (!num(s)) return '–:––'; s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const fmtMs = v => num(v) ? `${v.toFixed(1)} ms` : '–';
+const names = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+
+let toastTimer;
+function toast(msg, ms = 6000) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+/* ---------- identity, clock, engine ---------- */
+let myId = store.get('sessionStorage', 'roomsync.id');
+if (!myId) {
+  myId = crypto.randomUUID ? crypto.randomUUID()
+    : [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  store.set('sessionStorage', 'roomsync.id', myId);
+}
+let myName = '', askListener = null; // what was chosen on the join screen; sent once
+// Shared by all tabs of this browser, so that the host can tell a second tab from another laptop.
+let browserId = store.get('localStorage', 'roomsync.browser');
+if (!browserId) { browserId = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('localStorage', 'roomsync.browser', browserId); }
+
+// The engine keeps one clock object. A restarted server has a new time origin, so the
+// ClockSync behind that object must be replaceable.
+let innerClock = new ClockSync();
+const clock = new Proxy({}, {
+  get(_, k) { const v = innerClock[k]; return typeof v === 'function' ? v.bind(innerClock) : v; },
+});
+const engine = new AudioEngine(clock);
+const calibrator = new Calibrator(engine, clock);
+
+/* ---------- state, with local edits laid over the echoed state ---------- */
+let state = null;
+const edits = new Map(); // "d:<id>:<field>" | "r:<field>" -> {value, held, until}
+const EDIT_KEEP_MS = 1000;
+let editTimer;
+
+function edit(key, value, held) {
+  edits.set(key, { value, held, until: performance.now() + EDIT_KEEP_MS });
+  clearTimeout(editTimer);
+  editTimer = setTimeout(scheduleRender, EDIT_KEEP_MS + 20);
+}
+function view() {
+  const now = performance.now();
+  for (const [k, e] of edits) if (!e.held && now > e.until) edits.delete(k);
+  const get = (key, v) => edits.has(key) ? edits.get(key).value : v;
+  const devices = state.devices.map(d => {
+    const o = { ...d };
+    for (const f of ['name', 'x', 'y', 'volume', 'channel', 'trim', 'listener']) o[f] = get(`d:${d.id}:${f}`, d[f]);
+    return o;
+  });
+  const room = { ...state.room };
+  for (const f of ['w', 'h', 'mode', 'listen', 'scene', 'facing', 'effect', 'orbitS', 'surround', 'lipSync', 'matchLevels', 'screen']) room[f] = get(`r:${f}`, room[f]);
+  return { devices, room };
+}
+
+const outbox = new Map(); // throttled patches, merged per target
+function sendPatch(key, msg, patch) {
+  let o = outbox.get(key);
+  if (!o) outbox.set(key, o = { patch: {}, last: -1e9, timer: 0 });
+  Object.assign(o.patch, patch);
+  if (o.timer) return;
+  o.timer = setTimeout(() => {
+    o.timer = 0; o.last = performance.now();
+    send({ ...msg, patch: o.patch }); o.patch = {};
+  }, Math.max(0, o.last + 66 - performance.now()));
+}
+function patchDevice(id, patch, held = false) {
+  for (const f in patch) edit(`d:${id}:${f}`, patch[f], held);
+  sendPatch('d:' + id, { t: 'device', id }, patch);
+  scheduleRender();
+}
+function patchRoom(patch, held = false) {
+  for (const f in patch) edit(`r:${f}`, patch[f], held);
+  sendPatch('r', { t: 'room' }, patch);
+  scheduleRender();
+}
+
+/* ---------- connection ---------- */
+let ws = null, backoff = 500, burst = 0, pingTimer, joined = false;
+function send(msg) { if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; } return false; }
+
+function pingLoop() {
+  clearTimeout(pingTimer);
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  send({ t: 'ping', c: performance.now() });
+  pingTimer = setTimeout(pingLoop, burst > 0 ? (burst--, 50) : 500);
+}
+function pingBurst() { burst = 20; pingLoop(); }
+
+function connect() {
+  const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  sock.binaryType = 'arraybuffer';
+  let lastSeen = performance.now(), closed = false;
+  const lost = () => {
+    if (closed) return;
+    closed = true; clearInterval(watchdog); clearTimeout(pingTimer);
+    if (ws !== sock) return;
+    ws = null;
+    $('conn').hidden = false; setText($('conn'), 'Connection lost. Reconnecting…');
+    setTimeout(connect, backoff * (0.8 + Math.random() * 0.4));
+    backoff = Math.min(8000, backoff * 1.8);
+  };
+  const watchdog = setInterval(() => { if (performance.now() - lastSeen > 8000 && !document.hidden) { lost(); sock.close(); } }, 2000);
+  sock.onopen = () => { lastSeen = performance.now(); send({ t: 'hello', id: myId, name: myName, browser: browserId, ...(askListener === null ? {} : { listener: askListener }) }); askListener = null; pingBurst(); };
+  sock.onmessage = ev => {
+    const c1 = performance.now(); // first, before any parsing
+    lastSeen = c1;
+    if (ws !== sock) return;
+    if (typeof ev.data !== 'string') { if (iListen()) return; engine.pushLive(ev.data); return; }
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'pong') { innerClock.addSample(m.c, m.s, c1); return; }
+    handle(m, c1);
+  };
+  sock.onclose = lost; sock.onerror = () => sock.close();
+}
+
+function handle(m, at) {
+  if (m.t === 'welcome') {
+    // The host was updated while this page was open. Old code must not stay in the room.
+    if (pageVersion && m.version && m.version !== pageVersion) { location.reload(); return; }
+    pageVersion = m.version || pageVersion;
+    backoff = 500; $('conn').hidden = true;
+    if (m.id && m.id !== myId) { myId = m.id; store.set('sessionStorage', 'roomsync.id', myId); }
+    if (num(m.now) && innerClock.ready && Math.abs(innerClock.toShared(at) - m.now) > 1500) { innerClock = new ClockSync(); pingBurst(); }
+    showUrls(m.urls || []);
+    lastReady = -1e9; lastTransport = '';
+    if (liveEpoch) { liveEpoch = 0; engine.stopLive(); } // begin again with whatever this host plays now
+    if (m.state) setState(m.state);
+    sendStatus();
+  } else if (m.t === 'state') setState(m.state);
+  else if (m.t === 'liveLine') { if (state?.live) { state.live.line = m.line; applyLive(); } }
+  else if (m.t === 'speakerTest') panel?.runTest(m);
+  else if (m.t === 'calibRun') runCalibration(m);
+  else if (m.t === 'calibDone') finishCalibration(m);
+  else if (m.t === 'replaced') standDown();
+  else if (m.t === 'removed') standDown(true);
+  else if (m.t === 'error' && m.message) toast(m.message);
+}
+
+/** Another tab on this laptop took over: be silent and stay away. */
+let pageVersion = null;
+function standDown(removed = false) {
+  const sock = ws;
+  ws = null; joined = false; // no reconnect
+  clearTimeout(pingTimer); stopCapture();
+  engine.mute(true); engine.stopLive(); engine.setTransport({ state: 'stopped', trackId: null, startAt: 0, position: 0, waitingFor: [] });
+  sock?.close(); wake?.release?.().catch(() => {});
+  if (removed) {
+    setText($('repH'), 'This laptop was removed from the room');
+    setText($('repText'), 'It is silent now. Its place on the map and its calibration are kept, so you can join again at any time.');
+    setText($('repBtn'), 'Join again');
+  }
+  $('replaced').hidden = false; $('repBtn').onclick = () => location.reload(); $('repBtn').focus();
+}
+
+function setState(s) {
+  state = s;
+  if (calibRun && s.calib && !s.calib.running) calibRun = null; // cancelled elsewhere
+  applyAudio(); scheduleRender();
+  for (const f of stateListeners) { try { f(s); } catch (e) { stateListeners.delete(f); console.warn(e); } } // a closed window
+}
+
+/* ---------- audio ---------- */
+let loadedId = null, loadingId = null, failedKey = '', lastTransport = '', lastReady = -1e9, endedKey = '', audioChain = Promise.resolve();
+
+function applyAudio() {
+  const me = state.devices.find(d => d.id === myId), tr = state.transport;
+  applyMute();
+  if (me?.listener) { // silent: no stream, no songs
+    if (liveEpoch) { liveEpoch = 0; engine.stopLive(); }
+    engine.setTransport({ state: 'stopped', trackId: null, startAt: 0, position: 0, waitingFor: [] }); lastTransport = '';
+    return;
+  }
+  if (me) {
+    // Only the server's state counts here, so that all laptops use the same delays.
+    const on = onlineOf(state.devices), room = soundRoom(state.room), l = state.live;
+    const d = computeDelays(on, room)[myId];
+    if (num(d)) engine.setDelay(d);
+    engine.setVolume(me.volume); engine.setChannel(me.channel);
+    // What this laptop plays of the whole: left, right, behind, or its share of the turning image.
+    const layout = l?.active ? l.layout || 'stereo' : 'stereo', key = JSON.stringify([on.map(x => [x.id, x.x, x.y]), room, layout]);
+    if (key !== planKey) { planKey = key; planNow = planFor(myId, on, room, layout); engine.setPlan(planNow); }
+    engine.setLevel(levelGains(on, room, !!planNow)[myId] ?? 1);
+  }
+  applyLive();
+  const attempt = `${tr.trackId}|${tr.state === 'loading' ? 'loading' : tr.startAt}`;
+  if (tr.trackId && tr.trackId !== loadedId && tr.trackId !== loadingId && attempt !== failedKey) loadTrack(tr.trackId, attempt);
+  if (tr.trackId && tr.trackId === loadedId && tr.waitingFor?.includes(myId) && performance.now() - lastReady > 400) sendReady();
+  pushTransport();
+}
+/* live: Spotify's sound, streamed by the host */
+let liveEpoch = 0, capture = null, planKey = '', planNow = null;
+// A movie is always lined up for the seat.
+const soundRoom = r => r.scene === 'movie' ? { ...r, mode: 'spot' } : r;
+const liveOn = () => !!state?.live?.active;
+const musicLive = () => liveOn() && state.live.source !== 'movie'; // Spotify or a shared tab
+function applyLive() {
+  const l = state.live;
+  if (!l?.active) {
+    if (liveEpoch) { liveEpoch = 0; engine.stopLive(); }
+    // Sharing stopped from another laptop, or taken over by another source.
+    if (capture?.running) stopCapture();
+    return;
+  }
+  if (capture?.running && l.source === 'app') stopCapture();
+  if (l.epoch && l.sampleRate && l.epoch !== liveEpoch && l.line) { liveEpoch = l.epoch; engine.startLive({ epoch: l.epoch, sampleRate: l.sampleRate, channels: l.channels || 2, layout: l.layout || 'stereo' }); }
+  if (liveEpoch) engine.setLiveLine(l.line?.epoch === liveEpoch && !state.calib?.running ? l.line : null);
+}
+function stopCapture() { const c = capture; capture = null; c?.cap.stop(); }
+async function shareTab({ picture = false } = {}) {
+  const c = { cap: new TabCapture(), running: false };
+  c.cap.onended = () => { if (capture === c) { capture = null; send({ t: 'live', action: 'stop' }); } };
+  try {
+    stopCapture();
+    await c.cap.start(buf => { if (c.running && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 400000) ws.send(buf); }, { picture });
+  } catch (e) {
+    c.cap.stop();
+    if (e.name !== 'NotAllowedError') { console.error(e); toast(e.message || 'The tab could not be shared.', 9000); }
+    return;
+  }
+  capture = c;
+  if (!send({ t: 'live', action: 'start', source: 'tab', picture })) { stopCapture(); toast('Not connected. Try again in a moment.'); return; }
+  setTimeout(() => { c.running = capture === c; }, 400); // after the server's answer, so the old state does not stop it
+}
+function livePos() {
+  const n = state.live.now;
+  if (!n) return null;
+  const p = n.position + (n.playing && clock.ready ? (clock.toShared(performance.now()) - n.at - state.live.bufferMs) / 1000 : 0);
+  return Math.max(0, Math.min(p, n.duration || p));
+}
+function renderLive() {
+  const l = state.live || {}, on = !!l.active && l.source !== 'movie', n = l.now, me = state.devices.find(d => d.id === l.sourceDevice);
+  $('spOff').hidden = on; $('spOn').hidden = !on; $('spTab').hidden = on;
+  $('spStart').disabled = !l.appSupported || !!state.calib?.running;
+  $('spTabBtn').disabled = !TabCapture.supported || !!state.calib?.running;
+  setText($('spHint'), l.appSupported ? 'Takes the sound from the Spotify app on the host MacBook and plays it on every laptop.' : 'The host needs macOS 14.4 or newer and the Spotify app. You can use a Chrome tab instead.');
+  setText($('spTitle'), n?.title || (l.source === 'tab' ? 'Spotify tab' : 'Spotify'));
+  setText($('spArtist'), n?.artist || (me ? `Shared by ${me.name}` : ''));
+  const text = { starting: 'Starting. The first time takes up to a minute, and macOS asks for permission on the host MacBook.', waiting: 'Press play in Spotify.', silent: 'No sound is coming through.', error: 'Not working.', playing: n && !n.playing ? 'Paused in Spotify.' : `Playing on ${onlineOf(state.devices).length} laptops.` };
+  setText($('spStatus'), on ? text[l.status] || '' : '');
+  $('spMsg').hidden = !l.message; setText($('spMsg'), l.message || '');
+  const b = $('spBuf');
+  if (document.activeElement !== b && num(l.bufferMs)) {
+    if (![...b.options].some(o => +o.value === l.bufferMs)) { b.querySelector('[data-x]')?.remove(); const o = mk('option', '', `${l.bufferMs / 1000} s`); o.value = l.bufferMs; o.dataset.x = 1; b.append(o); }
+    b.value = l.bufferMs;
+  }
+}
+function sendReady() { if (send({ t: 'ready', trackId: loadedId })) lastReady = performance.now(); }
+function pushTransport() {
+  if (!state) return;
+  let tr = state.transport;
+  if (tr.trackId !== loadedId && tr.state === 'playing') tr = { ...tr, state: 'loading' };
+  const key = JSON.stringify([tr.state, tr.trackId, tr.startAt, tr.position, loadedId]);
+  if (key === lastTransport) return;
+  lastTransport = key; engine.setTransport(tr);
+}
+function loadTrack(id, attempt) {
+  loadingId = id;
+  // One decode at a time; skip tracks that were replaced while they waited.
+  audioChain = audioChain.then(async () => {
+    if (loadingId !== id) return;
+    try {
+      await engine.load(id, '/music/' + encodeURIComponent(id));
+      loadedId = id; failedKey = '';
+      if (loadingId === id) sendReady();
+    } catch (e) {
+      console.error(e); loadedId = null;
+      if (loadingId === id) { failedKey = attempt; toast(`This laptop could not load “${titleOf(id)}”. The file may be damaged or in a format this browser cannot play.`); }
+    }
+    if (loadingId === id) loadingId = null;
+    lastTransport = ''; if (state) applyAudio(); scheduleRender();
+  });
+}
+// Those that play. A device on the listening spot only listens.
+const onlineOf = ds => ds.filter(d => d.online && !d.listener);
+const earOf = ds => ds.find(d => d.online && d.listener);
+const iListen = () => !!state?.devices.find(d => d.id === myId)?.listener;
+const applyMute = () => engine.mute(muted || iListen());
+const titleOf = id => state?.tracks.find(t => t.id === id)?.title || id || '';
+
+function songPos() {
+  const tr = state.transport;
+  let p = tr.position || 0;
+  if (tr.state === 'playing' && clock.ready) p += Math.max(0, (clock.toShared(performance.now()) - tr.startAt) / 1000);
+  return p;
+}
+const duration = () => loadedId && loadedId === state?.transport.trackId && num(engine.duration) && engine.duration > 0 ? engine.duration : null;
+
+function sendStatus() {
+  if (!state) return;
+  const f = v => num(v) ? v : null;
+  send({ t: 'status', rtt: f(clock.rtt), errMs: f(engine.errMs), playing: liveOn() ? state.live.status === 'playing' && !!state.live.line : state.transport.state === 'playing' && loadedId === state.transport.trackId, underruns: engine.liveStats?.underruns ?? 0, liveBufferedMs: f(engine.liveStats?.bufferedMs), audio: engine.running ? 'ok' : 'blocked', sounding: !!engine.sounding, micOk, clockErr: f(clock.errorBound), trackId: loadedId });
+}
+setInterval(() => { if (joined) sendStatus(); }, 1000);
+
+function tick() {
+  if (!joined || !state) return;
+  $('unblock').hidden = engine.running;
+  if (calibRun) renderCalibProgress();
+  if (iListen()) { scheduleRender(); return; }
+  const mv = moviePlayer();
+  if (mv) {
+    const sk = $('seek');
+    sk.disabled = !mv.duration || mv.disabled;
+    if (mv.duration) setAttr(sk, 'max', mv.duration.toFixed(1));
+    if (!seeking) { sk.value = mv.position; setText($('tPos'), fmtTime(mv.position)); }
+    setText($('tDur'), fmtTime(mv.duration));
+    return;
+  }
+  if (musicLive()) {
+    const n = state.live.now, p = livePos(), sk = $('seek');
+    sk.disabled = !n?.duration;
+    if (n?.duration) setAttr(sk, 'max', n.duration.toFixed(1));
+    if (!seeking) { sk.value = p || 0; setText($('tPos'), fmtTime(p)); }
+    setText($('tDur'), fmtTime(n?.duration));
+    return;
+  }
+  const tr = state.transport, dur = duration();
+  let p = songPos();
+  if (dur && tr.state === 'playing' && p > dur + 0.3) {
+    const k = tr.trackId + '|' + tr.startAt;
+    if (k !== endedKey && send({ t: 'ended', trackId: tr.trackId })) endedKey = k;
+  }
+  if (dur) p = Math.min(p, dur);
+  const seek = $('seek');
+  seek.disabled = !dur || tr.state === 'stopped';
+  if (dur) setAttr(seek, 'max', dur.toFixed(1));
+  if (!seeking) { seek.value = p; setText($('tPos'), fmtTime(p)); }
+  setText($('tDur'), fmtTime(dur));
+}
+setInterval(tick, 200);
+
+/* ---------- wake lock ---------- */
+let wake = null;
+let awakeFailed = false;
+async function keepAwake() {
+  if (document.hidden || (wake && !wake.released)) return;
+  try { wake = await navigator.wakeLock.request('screen'); awakeFailed = false; } catch { awakeFailed = true; /* unsupported or low battery */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && joined) { keepAwake(); pingBurst(); scheduleRender(); } });
+
+/* ---------- render ---------- */
+let panel = null, screenWin = null;
+const stateListeners = new Set();
+const sharedNow = () => clock.ready ? clock.toShared(performance.now()) : null;
+// What the movie window uses. It is opened by this page and lives on the same clock.
+window.roomsync = {
+  clock, now: sharedNow, state: () => state, send,
+  onState(cb) { stateListeners.add(cb); return () => stateListeners.delete(cb); },
+  videoTrack: () => capture?.cap.videoTrack || null,
+};
+function openScreen(kind) {
+  if (screenWin && !screenWin.closed) { screenWin.focus(); if (kind === screenWin.roomsyncKind) return; }
+  screenWin = window.open(`screen.html?show=${kind}`, 'roomsync-screen', 'popup,width=1280,height=720');
+  if (!screenWin) { toast('The browser blocked the movie window. Allow pop-ups for this page, then press the button again.', 9000); return; }
+  screenWin.roomsyncKind = kind;
+  send({ t: 'movie', action: 'screen', open: true });
+  const watch = setInterval(() => { if (!screenWin || screenWin.closed) { clearInterval(watch); screenWin = null; send({ t: 'movie', action: 'screen', open: false }); } }, 1000);
+}
+let renderQueued = false, map = null;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  const run = () => { renderQueued = false; render(); };
+  // rAF does not run in hidden tabs
+  if (document.hidden) setTimeout(run, 200); else requestAnimationFrame(run);
+}
+function render() {
+  if (!state || !joined) return;
+  const v = view();
+  const ear = earOf(v.devices), playing = v.devices.filter(d => !d.listener);
+  map.update({ devices: playing, room: soundRoom(v.room), myId, chirpId: chirper()?.id, earName: ear ? `${ear.name} listens here` : '' });
+  panel.update({ state, ...v, devices: playing, myId });
+  renderEar(v, ear);
+  // An old host keeps running after an update until someone restarts it; it would silently ignore new controls.
+  const old = state.outdated || (state.room.scene === undefined || state.room.matchLevels === undefined ? 'manual' : null);
+  $('outdated').hidden = !old; $('outBtn').hidden = old !== 'button';
+  setText($('outText'), old === 'button' ? 'RoomSync was updated. Restart it to use the new version.' : 'The host MacBook still runs the old RoomSync. Close its Terminal window and double-click start.command.');
+  $('matchLevels').checked = v.room.matchLevels !== false;
+  for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === v.room.mode;
+  setInput($('roomW'), v.room.w); setInput($('roomH'), v.room.h);
+  renderPair(v); renderDevices(v); renderTracks(); renderLive(); renderPlayer(); renderCalib(v); renderEchoes(v);
+}
+const setInput = (n, val) => { if (document.activeElement !== n && n.value !== String(val)) n.value = val; };
+
+function renderStats(s) {
+  const put = (id, x) => { setText($(id), s.count > 1 ? fmtMs(x) : '–'); $(id).classList.toggle('bad', s.count > 1 && x > ECHO_MS); };
+  put('rSpot', s.spot); put('rWorst', s.worst); put('rFloor', s.floor);
+  const share = Math.min(99, Math.round((s.fusedShare ?? 1) * 100));
+  setText($('verdict'), s.count < 2 ? 'Add a second laptop to see how the sound lines up.'
+    : s.worst <= ECHO_MS ? 'Everywhere in this room the laptops should sound like one source.'
+    : `Magenta areas can sound like an echo. ${share}% of the room is under 20 ms.`);
+}
+function renderPair({ devices }) {
+  const on = onlineOf(devices); let best = null;
+  on.forEach((a, i) => on.slice(i + 1).forEach(b => { const m = dist(a, b); if (!best || m > best.m) best = { a, b, m }; }));
+  const [a, b, m] = best ? [best.a.name, best.b.name, best.m] : ['laptop A', 'laptop B', 3], ms = m / SPEED * 1000;
+  setText($('whyPair'), `Take ${a} and ${b}, ${m.toFixed(1)} m apart. If both play at once, beside ${a} the sound from ${b} arrives ${ms.toFixed(1)} ms later. Beside ${b} it is the other way round. So walking from one to the other changes the difference by ${(ms * 2).toFixed(1)} ms, twice the trip between them.`);
+}
+
+function showUrls(urls) {
+  if (!urls.length) urls = [location.origin];
+  $('urls').replaceChildren(...urls.map(u => {
+    const li = mk('li'), code = mk('code', '', u), b = mk('button', 'btn', 'Copy');
+    b.type = 'button'; b.setAttribute('aria-label', 'Copy ' + u);
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(u); b.textContent = 'Copied'; }
+      catch { getSelection().selectAllChildren(code); b.textContent = 'Press ⌘C'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+    };
+    li.append(code, b); return li;
+  }));
+}
+
+/* laptops */
+const cards = new Map();
+function makeCard(id) {
+  const li = mk('li'), c = { li };
+  const head = mk('div', 'dev-head');
+  c.name = mk('input'); c.name.maxLength = 40; c.name.spellcheck = false; c.name.setAttribute('aria-label', 'Laptop name');
+  c.me = mk('span', 'me', 'This laptop'); c.state = mk('span', 'state');
+  head.append(c.name, c.me, c.state);
+  c.name.onchange = () => {
+    const n = c.name.value.trim(); if (!n) { scheduleRender(); return; }
+    patchDevice(id, { name: n });
+    if (id === myId) { myName = n; store.set('localStorage', 'roomsync.name', n); }
+  };
+  c.name.onkeydown = e => { if (e.key === 'Enter') c.name.blur(); };
+
+  const row = (label, input, ...kids) => {
+    const r = mk('div', 'row'), l = mk('label', '', label);
+    l.htmlFor = input.id = `${label.replace(' ', '')}-${id}`; r.append(l, ...kids); return r;
+  };
+  c.vol = mk('input'); Object.assign(c.vol, { type: 'range', min: 0, max: 100, step: 1 }); c.volOut = mk('output');
+  c.vol.oninput = () => { setText(c.volOut, c.vol.value + '%'); patchDevice(id, { volume: c.vol.value / 100 }, true); };
+  c.vol.onchange = () => patchDevice(id, { volume: c.vol.value / 100 });
+
+  c.chan = mk('select');
+  for (const [v, t] of [['stereo', 'Full mix'], ['left', 'Left'], ['right', 'Right'], ['mono', 'Mono']]) { const o = mk('option', '', t); o.value = v; c.chan.append(o); }
+  c.chan.onchange = () => patchDevice(id, { channel: c.chan.value });
+
+  const box = mk('div', 'trim'); c.trim = mk('input');
+  Object.assign(c.trim, { type: 'number', step: 0.1, min: -1000, max: 1000, inputMode: 'decimal' });
+  const setTrim = v => { v = Math.round(Math.min(1000, Math.max(-1000, v)) * 10) / 10; c.trim.value = v.toFixed(1); patchDevice(id, { trim: v }); };
+  c.trim.onchange = () => { const v = c.trim.valueAsNumber; if (num(v)) setTrim(v); else scheduleRender(); };
+  const nudge = (t, d, label) => { const b = mk('button', 'btn', t); b.type = 'button'; b.setAttribute('aria-label', label); b.onclick = () => setTrim((c.trim.valueAsNumber || 0) + d); return b; };
+  box.append(nudge('−', -0.1, 'Play 0.1 ms earlier'), c.trim, nudge('+', 0.1, 'Play 0.1 ms later'), mk('span', '', 'ms'));
+
+  const stats = mk('div', 'stats');
+  const stat = (label, title) => { const s = mk('span', '', label + ' '), b = mk('b'); s.title = title; s.append(b); stats.append(s); return b; };
+  c.delay = stat('Delay', 'Total delay on this laptop: room distance plus fine tune');
+  c.err = stat('Sync error', 'How far this laptop is from the shared time now');
+  c.ping = stat('Ping', 'Network round trip to the host laptop');
+  c.problem = mk('p', 'problem');
+  c.ear = mk('button', 'btn remove', ''); c.ear.type = 'button';
+  c.ear.onclick = () => patchDevice(id, { listener: !state.devices.find(d => d.id === id)?.listener });
+  c.level = mk('p', 'fine');
+  c.earNote = mk('p', 'fine', 'On the listening spot. It plays no music.');
+  c.remove = mk('button', 'btn remove', 'Remove'); c.remove.type = 'button';
+  c.remove.onclick = () => send({ t: 'remove', id });
+  li.append(head, c.problem, c.earNote, c.volume = row('Volume', c.vol, c.vol, c.volOut), c.level, c.plays = row('Plays', c.chan, c.chan), c.fine = row('Fine tune', c.trim, box), c.stats = stats, c.ear, c.remove);
+  return c;
+}
+function renderDevices({ devices, room }) {
+  const list = $('devices'), on = onlineOf(devices), delays = on.length ? computeDelays(on, soundRoom(room)) : {};
+  const order = [...devices].sort((a, b) => (b.id === myId) - (a.id === myId) || b.online - a.online);
+  const busy = list.contains(document.activeElement) && document.activeElement.matches('input,select');
+  order.forEach((d, i) => {
+    let c = cards.get(d.id);
+    if (!c) cards.set(d.id, c = makeCard(d.id));
+    // Never move a card while someone types or drags in the list.
+    if (list.children[i] !== c.li && (!c.li.isConnected || !busy)) list.insertBefore(c.li, list.children[i] || null);
+    const live = document.activeElement;
+    setInput(c.name, d.name ?? '');
+    c.me.hidden = d.id !== myId;
+    setText(c.state, !d.online ? 'Offline' : state.transport.waitingFor?.includes(d.id) ? 'Loading' : 'Online');
+    c.state.classList.toggle('off', !d.online);
+    const vol = Math.round((d.volume ?? 1) * 100);
+    if (!edits.get(`d:${d.id}:volume`)?.held && +c.vol.value !== vol) c.vol.value = vol;
+    setText(c.volOut, vol + '%');
+    c.volume.title = room.matchLevels !== false && d.level < 0 ? `Loudness matched: ${d.level.toFixed(1)} dB` : '';
+    setText(c.level, num(d.level) && d.level < -0.1 && !d.listener ? (room.matchLevels !== false ? `Turned down ${(-d.level).toFixed(1)} dB to match the others` : `${(-d.level).toFixed(1)} dB louder than the quietest`) : '');
+    c.level.hidden = !c.level.textContent;
+    setText(c.ear, d.listener ? 'Play music on it instead' : 'Use as listening spot');
+    c.earNote.hidden = !d.listener; c.volume.hidden = c.fine.hidden = c.stats.hidden = !!d.listener;
+    c.plays.hidden = d.listener || room.scene === 'movie' || room.effect === '8d'; // then the place in the room decides
+    if (live !== c.chan) c.chan.value = d.channel || 'stereo';
+    setInput(c.trim, (+d.trim || 0).toFixed(1));
+    const st = d.online && d.status || {};
+    setText(c.remove, d.id === myId ? 'Leave the room' : 'Remove');
+    const shouldSound = !d.listener && liveOn() && state.live.status === 'playing' && state.live.line && state.live.now?.playing !== false && !state.calib?.running;
+    if (st.sounding || !shouldSound || !c.silentAt) c.silentAt = performance.now();
+    setText(c.problem, st.audio === 'blocked' ? 'Sound is blocked. Click the page on that laptop.'
+      : performance.now() - c.silentAt > 5000 && 'sounding' in st ? 'Receives no sound. Reload the page on that laptop.' : '');
+    c.problem.hidden = !c.problem.textContent;
+    setText(c.delay, fmtMs(delays[d.id]));
+    const playing = st.playing && num(st.errMs);
+    setText(c.err, playing ? fmtMs(Math.abs(st.errMs)) : '–'); c.err.classList.toggle('bad', !!playing && Math.abs(st.errMs) > 5);
+    setText(c.ping, num(st.rtt) ? `${Math.round(st.rtt)} ms` : '–');
+  });
+  for (const [id, c] of cards) if (!devices.some(d => d.id === id)) { c.li.remove(); cards.delete(id); }
+  $('alone').hidden = on.length > 1;
+}
+
+/* music */
+let trackKey = '';
+function renderTracks() {
+  const cur = state.transport.state === 'stopped' ? null : state.transport.trackId, key = JSON.stringify(state.tracks);
+  if (key !== trackKey) {
+    trackKey = key;
+    const focused = document.activeElement?.dataset?.track;
+    $('tracks').replaceChildren(...state.tracks.map(t => {
+      const li = mk('li'), b = mk('button', '', t.title || t.id); b.type = 'button'; b.dataset.track = t.id;
+      if (num(t.size)) b.append(mk('small', '', `${(t.size / 1e6).toFixed(1)} MB`));
+      b.onclick = () => send({ t: 'play', trackId: t.id, position: 0 });
+      li.append(b); return li;
+    }));
+    if (focused) [...$('tracks').querySelectorAll('button')].find(b => b.dataset.track === focused)?.focus();
+    $('noTracks').hidden = state.tracks.length > 0;
+  }
+  for (const b of $('tracks').querySelectorAll('button')) setAttr(b, 'aria-current', b.dataset.track === cur);
+}
+
+const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff|aif)$/i;
+let uploadChain = Promise.resolve();
+function addFiles(files) {
+  const all = [...files], ok = all.filter(f => AUDIO.test(f.name));
+  if (ok.length < all.length) toast('Only audio files can be added: MP3, M4A, AAC, WAV, FLAC, OGG, Opus or AIFF.');
+  for (const f of ok) {
+    const li = mk('li', '', f.name), bar = mk('progress'); bar.max = 1; bar.value = 0; bar.setAttribute('aria-label', 'Upload progress');
+    li.append(bar); $('uploads').append(li);
+    uploadChain = uploadChain.then(() => new Promise(done => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', '/api/upload?name=' + encodeURIComponent(f.name));
+      x.upload.onprogress = e => { if (e.lengthComputable) bar.value = e.loaded / e.total; };
+      const fail = () => { li.textContent = `${f.name} was not added. Check the connection and add it again.`; li.className = 'error'; setTimeout(() => li.remove(), 10000); };
+      x.onload = () => { if (x.status >= 200 && x.status < 300) li.remove(); else fail(); };
+      x.onerror = x.onabort = fail; x.onloadend = done;
+      x.send(f);
+    }));
+  }
+}
+
+/* player */
+let seeking = false;
+const isActive = tr => tr.state === 'playing' || tr.state === 'loading';
+function renderPlayer() {
+  const live = musicLive(), n = state.live?.now, mv = moviePlayer();
+  $('nextBtn').hidden = !!mv;
+  if (mv) {
+    $('prevBtn').hidden = true;
+    setAttr($('playIcon'), 'd', mv.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
+    setAttr($('playBtn'), 'aria-label', mv.playing ? 'Pause' : 'Play');
+    $('playBtn').disabled = mv.disabled;
+    setText($('nowTitle'), mv.title); setText($('nowMsg'), mv.message);
+    return;
+  }
+  $('prevBtn').hidden = !live || !n;
+  if (live) {
+    setAttr($('playIcon'), 'd', n?.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
+    setAttr($('playBtn'), 'aria-label', n?.playing ? 'Pause' : 'Play');
+    // A shared tab can be heard but not controlled from here.
+    $('playBtn').disabled = $('nextBtn').disabled = state.live.source !== 'app' || !!state.calib?.running;
+    setText($('nowTitle'), n ? n.title : state.live.source === 'tab' ? 'Spotify tab' : 'Spotify');
+    setText($('nowMsg'), n ? n.artist : state.live.source === 'tab' ? 'Use the Spotify tab to change songs' : '');
+    return;
+  }
+  const tr = state.transport, on = isActive(tr);
+  setAttr($('playIcon'), 'd', on ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
+  setAttr($('playBtn'), 'aria-label', on ? 'Pause' : 'Play');
+  $('playBtn').disabled = $('nextBtn').disabled = !state.tracks.length || !!state.calib?.running;
+  setText($('nowTitle'), tr.trackId && tr.state !== 'stopped' ? titleOf(tr.trackId) : 'Nothing playing');
+  const wait = (tr.waitingFor || []).map(id => id === myId ? 'this laptop' : state.devices.find(d => d.id === id)?.name).filter(Boolean);
+  setText($('nowMsg'), tr.state === 'loading' ? (wait.length ? `Waiting for ${names(wait)} to load` : 'Loading')
+    : loadingId && loadingId === tr.trackId ? 'This laptop is loading' : tr.state === 'paused' ? 'Paused' : '');
+}
+// In Movie the open movie owns the player bar, whatever else sounds; in Party only while it plays.
+const moviePlayer = () => state?.movie && (state.room.scene === 'movie' || state.movie.playing || state.movie.loading) ? panel.player() : null;
+function togglePlay() {
+  if (moviePlayer()) { panel.togglePlay(); return; }
+  if (musicLive()) { if (state.live.source === 'app' && !state.calib?.running) send({ t: 'spotify', action: 'toggle' }); return; }
+  if (!state?.tracks.length || state.calib?.running) return;
+  const tr = state.transport;
+  if (isActive(tr)) send({ t: 'pause' });
+  else {
+    const known = state.tracks.some(t => t.id === tr.trackId);
+    send({ t: 'play', trackId: known ? tr.trackId : state.tracks[0].id, position: known && tr.state === 'paused' ? tr.position || 0 : 0 });
+  }
+}
+
+/* ---------- calibration ---------- */
+let micOk = false, calibRun = null, muted = false, lastSlot = null;
+function openCalib(open) { $('calBody').hidden = !open; setAttr($('calToggle'), 'aria-expanded', open); setText($('calToggle'), open ? 'Close' : 'Set up'); }
+const slotNow = () => clock.ready && calibRun ? Math.floor((clock.toShared(performance.now()) - calibRun.t0) / calibRun.slotMs) : -1;
+function chirper() {
+  if (!calibRun) return null;
+  const k = slotNow(), n = calibRun.order.length;
+  return k >= 0 && k < n * calibRun.rounds ? state.devices.find(d => d.id === calibRun.order[k % n]) : null;
+}
+function renderCalibProgress() {
+  const k = slotNow(), total = calibRun.order.length * calibRun.rounds, d = chirper();
+  $('calBar').value = Math.max(0, Math.min(1, (k + 1) / total));
+  setText($('calNow'), k < 0 ? 'Quiet, please. Starting…' : d ? `${d.id === myId ? 'This laptop' : d.name} is chirping (${k + 1} of ${total})` : 'Working out the result…');
+  if (k !== lastSlot) { lastSlot = k; scheduleRender(); }
+}
+function renderCalib({ devices }) {
+  const speakers = onlineOf(devices), ear = earOf(devices), on = ear ? [ear, ...speakers] : speakers, running = !!(calibRun || state.calib?.running);
+  $('calSetup').hidden = running; $('calRun').hidden = !running;
+  if (running && !calibRun) setText($('calNow'), 'Measuring…');
+  const has = d => d.id === myId ? micOk : !!d.status?.micOk, missing = on.filter(d => !has(d));
+  const key = JSON.stringify(on.map(d => [d.id, d.name, has(d)]));
+  if (key !== $('micList').dataset.key) {
+    $('micList').dataset.key = key;
+    $('micList').replaceChildren(...on.map(d => { const li = mk('li'); li.append(mk('span', '', d.name + (d.id === myId ? ' (this laptop)' : '')), mk('span', has(d) ? '' : 'no', has(d) ? 'Mic ready' : 'Mic not allowed')); return li; }));
+  }
+  $('micBtn').hidden = micOk;
+  // With a device on the listening spot only its microphone is a must; the others' tell where everything stands.
+  $('calStart').disabled = speakers.length < 2 || (ear ? missing.includes(ear) : missing.length > 0);
+  setText($('calStart'), ear ? 'Tune the room to the listening spot' : 'Start measuring');
+  $('calCheck').hidden = !ear; $('calCheck').disabled = $('calStart').disabled;
+  setText($('calWhy'), speakers.length >= 2 && ear && !missing.includes(ear) && missing.length ? `Ready. Allow the mic on ${names(missing.map(d => d.name))} too, then ${ear.name} is also found on the map.` : speakers.length < 2 ? 'You need at least two laptops.' : missing.length ? `Still missing: ${names(missing.map(d => d.name))}.` : 'All mics are ready. Music will pause while it measures.');
+  const last = state.calib?.last;
+  $('calLast').classList.toggle('error', !!last && !last.ok);
+  if (!last) { setText($('calLast'), 'Not measured yet. Do this once the laptops are in place.'); return; }
+  const when = new Date(last.when), q = last.quality;
+  const at = +when > 1e12 ? when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ': ' : '';
+  const qText = typeof q === 'string' && q ? ` Quality: ${q}.` : num(q) ? ` Quality: ${q <= 1 ? Math.round(q * 100) + '%' : q.toFixed(1)}.` : '';
+  setText($('calLast'), `${at}${last.message || (last.ok ? 'Measured.' : 'The measurement failed.')}${qText}`);
+}
+
+/** How the laptops arrive at the device on the listening spot, first one = 0. */
+function fillSpot(list, devices) {
+  const late = state.calib?.last?.spot?.late || {}, rows = Object.entries(late).sort((a, b) => a[1] - b[1]);
+  const key = JSON.stringify(rows.map(([id, v]) => [devices.find(d => d.id === id)?.name, v]));
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...rows.map(([id, v], i) => { const li = mk('li'); li.append(mk('span', '', devices.find(d => d.id === id)?.name || 'A laptop'), mk('span', '', i ? `+${v.toFixed(2)} ms` : 'first')); return li; }));
+}
+function renderEar({ devices }, ear) {
+  fillSpot($('spotList'), devices); fillSpot($('earList'), devices);
+  const mine = !!ear && ear.id === myId;
+  $('ear').hidden = !mine;
+  if (!mine) return;
+  const speakers = onlineOf(devices), quiet = speakers.filter(d => !d.status?.micOk), running = !!(calibRun || state.calib?.running), last = state.calib?.last;
+  $('earMic').hidden = micOk;
+  $('earTune').disabled = $('earCheck').disabled = !micOk || speakers.length < 2 || running;
+  const problem = !ws || ws.readyState !== WebSocket.OPEN ? 'Connection lost. Reconnecting…' : !engine.running ? 'This page was paused. Tap anywhere to go on.' : '';
+  if (problem) $('earTune').disabled = $('earCheck').disabled = true;
+  setText($('earNow'), problem || (running ? (state.calib?.step > 2 ? 'One last measurement to be sure. Keep quiet…' : state.calib?.checking ? 'Step 2 of 2: checking the result. Keep quiet…' : 'Step 1 of 2: listening to the laptops. Keep quiet…') : !micOk ? 'First allow the microphone.' : last ? last.message : 'Ready.'));
+  $('earNow').classList.toggle('error', !running && micOk && !!last && !last.ok);
+  setText($('earHint'), speakers.length < 2 ? 'At least two laptops must be in the room.'
+    : quiet.length > speakers.length - 3 && quiet.length ? `To place everything on the map as well, allow the mic on ${names(quiet.map(d => d.name))} (Calibrate, Set up).`
+    : 'All laptops can listen too, so everything is placed on the map. Moved something? Tune again.');
+  if (awakeFailed) $('earHint').textContent += ' Keep the screen on while it measures.';
+}
+
+let echoKey = '';
+const fmtDb = (db, n = 0) => `${db.toFixed(n).replace('-', '−')} dB`;
+function renderEchoes({ devices }) {
+  const a = state.calib?.last?.acoustics, pairs = a?.pairs || [], notes = a?.notes || [];
+  $('echoes').hidden = !pairs.length && !notes.length;
+  const name = id => devices.find(d => d.id === id)?.name || 'A laptop';
+  const key = JSON.stringify([a, pairs.map(p => [name(p.from), name(p.to)])]);
+  if (key === echoKey) return;
+  echoKey = key;
+  const echoesOf = p => (p.echoes || []).filter(e => num(e.ms) && num(e.db));
+  const span = Math.max(10, Math.ceil(Math.max(0, ...pairs.flatMap(p => echoesOf(p).map(e => e.ms))) / 5) * 5); // shared axis
+  const FLOOR = -30, W = 280, BASE = 32, X = ms => 4 + ms / span * (W - 12);
+  const height = db => Math.max(2, 28 * Math.min(1, 1 - db / FLOOR));
+  $('echoPairs').replaceChildren(...pairs.map(p => {
+    const li = mk('li'), head = mk('p'), es = echoesOf(p);
+    head.append(mk('span', '', `${name(p.from)} to ${name(p.to)}`));
+    const top = es.reduce((m, e) => !m || e.db > m.db ? e : m, null);
+    const sum = top ? `loudest ${fmtDb(top.db)} at ${top.ms.toFixed(1)} ms` : 'no clear echo';
+    head.append(mk('span', '', sum));
+    const svg = el('svg', { viewBox: `0 0 ${W} 46`, role: 'img', 'aria-label': `Direct sound at 0 ms. ${es.length ? 'Echoes: ' + es.map(e => `${e.db.toFixed(0)} dB at ${e.ms.toFixed(1)} ms`).join(', ') : 'No clear echo'}.` });
+    el('line', { class: 'axis', x1: 0, x2: W, y1: BASE, y2: BASE }, svg);
+    const bar = (cls, ms, db) => { const h = height(db), r = el('rect', { class: cls, x: X(ms) - 2, y: BASE - h, width: 4, height: h }, svg); el('title', {}, r).textContent = cls === 'direct' ? 'Direct sound' : `${fmtDb(db, 1)} at ${ms.toFixed(1)} ms`; };
+    bar('direct', 0, 0); for (const e of es) bar('echo', e.ms, e.db);
+    const t = (x, s, anchor) => { el('text', { x, y: 44, 'text-anchor': anchor }, svg).textContent = s; };
+    t(0, 'Direct', 'start'); t(X(span / 2), `${span / 2}`, 'middle'); t(W, `${span} ms`, 'end');
+    li.append(head, svg); return li;
+  }));
+  const s = a?.strongest;
+  setText($('echoSum'), s && num(s.db) && num(s.ms) ? `Room echoes: strongest ${fmtDb(s.db)} at ${s.ms.toFixed(1)} ms` : 'Room echoes');
+  $('echoNotes').replaceChildren(...notes.map(n => mk('li', '', String(n))));
+}
+
+async function runCalibration(m) {
+  calibRun = m; lastSlot = null; openCalib(true); scheduleRender();
+  // A chirp must be heard even if this laptop is muted.
+  if (muted && !iListen()) engine.mute(false);
+  let slots = [];
+  // Laptops that are not asked to record only play their chirps.
+  const rec = (m.record || m.order).includes(myId);
+  if (iListen() !== true && !m.order.includes(myId)) { calibRun = null; return; }
+  try { slots = await calibrator.run(m, myId, { listen: rec && micOk, keep: iListen() }); }
+  catch (e) { console.error(e); toast('This laptop could not record the chirps. Allow its mic again, then start again.'); }
+  applyMute();
+  if (rec && !slots?.length && calibrator.error) toast(calibrator.error, 9000);
+  if (rec && calibRun?.runId === m.runId) send({ t: 'calibResult', runId: m.runId, slots: slots || [] });
+}
+function finishCalibration(m) {
+  if (calibRun && m.runId && m.runId !== calibRun.runId) return;
+  calibRun = null; openCalib(!m.ok); if (m.ok) $('echoes').open = true;
+  scheduleRender();
+  if (m.message && !iListen()) toast(m.message, 9000); // the listening device shows it on its own page
+}
+
+/* ---------- events ---------- */
+function wire() {
+  map = new RoomMap($('map'), {
+    move(kind, id, p, held) {
+      if (kind === 'device') { patchDevice(id, p, held); return; }
+      // The screen and the listening spot move on their own; you keep looking at the screen.
+      const room = view().room, listen = kind === 'listen' ? p : room.listen, screen = kind === 'screen' ? p : room.screen;
+      const look = screen && Math.hypot(screen.x - listen.x, screen.y - listen.y) > 0.1 ? +bearing(listen, screen).toFixed(1) : null;
+      const patch = kind === 'listen' ? { listen: p } : { screen: { x: p.x, y: p.y, angle: look ?? room.screen?.angle ?? room.facing } };
+      patchRoom(look === null ? patch : { ...patch, facing: look }, held);
+    },
+    stats: renderStats,
+    turn(deg, held) { patchRoom({ facing: deg }, held); },
+  });
+  panel = new ScenePanel({ app: $('app'), map }, { send, patchRoom, sharedNow, engine, getState: () => state, openScreen, shareTab });
+  paintRamp($('ramp'));
+  $('modes').addEventListener('change', e => patchRoom({ mode: e.target.value }));
+  for (const [id, f] of [['roomW', 'w'], ['roomH', 'h']]) {
+    const n = $(id);
+    n.onchange = () => { const v = n.valueAsNumber; if (num(v)) { const c = Math.min(50, Math.max(1, v)); n.value = c; patchRoom({ [f]: c }); } else if (state) n.value = view().room[f]; };
+    n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
+  }
+  $('playBtn').onclick = togglePlay;
+  $('nextBtn').onclick = () => send(musicLive() ? { t: 'spotify', action: 'next' } : { t: 'next' });
+  $('prevBtn').onclick = () => send({ t: 'spotify', action: 'previous' });
+  $('unblock').onclick = () => engine.start();
+  $('spStart').onclick = () => send({ t: 'live', action: 'start', source: 'app' });
+  $('spStop').onclick = () => send({ t: 'live', action: 'stop' });
+  $('spTabBtn').onclick = () => shareTab();
+  $('spBuf').onchange = e => { send({ t: 'live', action: 'buffer', ms: +e.target.value }); e.target.blur(); };
+  const seek = $('seek');
+  seek.oninput = () => { seeking = true; setText($('tPos'), fmtTime(+seek.value)); };
+  seek.onchange = () => { if (moviePlayer()) panel.seek(+seek.value); else send(musicLive() ? { t: 'spotify', action: 'seek', position: +seek.value } : { t: 'seek', position: +seek.value }); setTimeout(() => { seeking = false; }, 250); };
+  $('muteBtn').onclick = () => {
+    muted = !muted; if (!calibRun) applyMute();
+    setAttr($('muteBtn'), 'aria-pressed', muted);
+  };
+  $('addBtn').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  const hasFiles = e => joined && [...(e.dataTransfer?.types || [])].includes('Files');
+  let dropTimer;
+  addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); $('drop').hidden = false; clearTimeout(dropTimer); dropTimer = setTimeout(() => { $('drop').hidden = true; }, 300); });
+  addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); $('drop').hidden = true; const rest = state?.room.scene === 'movie' ? panel.addMovies(e.dataTransfer.files) : e.dataTransfer.files; if (rest.length) addFiles(rest); });
+  addEventListener('keydown', e => { if (joined && e.code === 'Space' && !e.repeat && !e.target.closest?.('button,input,select,summary')) { e.preventDefault(); togglePlay(); } });
+  addEventListener('click', e => { for (const d of document.querySelectorAll('.why[open],.invite-help[open]')) if (!d.contains(e.target)) d.open = false; });
+  $('calToggle').onclick = () => openCalib($('calBody').hidden);
+  $('micBtn').onclick = async () => {
+    $('micBtn').disabled = true;
+    try { micOk = !!(await calibrator.enableMic()); } catch (e) { console.error(e); micOk = false; }
+    $('micBtn').disabled = false;
+    if (!micOk) toast(calibrator.error || 'The browser blocked the mic. Click the icon beside the address, allow the microphone, then press the button again.', 9000);
+    sendStatus(); scheduleRender();
+  };
+  $('calCheck').onclick = $('earCheck').onclick = () => send({ t: 'calib', action: 'check' });
+  $('earTune').onclick = () => { keepAwake(); send({ t: 'calib', action: 'start' }); };
+  $('earMic').onclick = () => { keepAwake(); engine.start(); $('micBtn').onclick(); };
+  $('ear').addEventListener('pointerdown', () => { if (!engine.running) engine.start(); });
+  // The phone can take the microphone away (a call, a locked screen) and give it back.
+  calibrator.onmic = ok => { if (iListen()) { micOk = ok; sendStatus(); scheduleRender(); } };
+  $('earStop').onclick = () => { calibrator.release(); micOk = false; patchDevice(myId, { listener: false }); sendStatus(); };
+  // Sound tells distances, not which way round the room is.
+  const layout = o => { edits.clear(); send({ t: 'layout', ...o }); };
+  $('mapLeft').onclick = () => layout({ turn: -15 }); $('mapRight').onclick = () => layout({ turn: 15 }); $('mapMirror').onclick = () => layout({ mirror: true });
+  $('outBtn').onclick = () => { send({ t: 'restart' }); $('outBtn').disabled = true; setTimeout(() => { $('outBtn').disabled = false; }, 8000); };
+  $('matchLevels').onchange = e => patchRoom({ matchLevels: e.target.checked });
+  $('calStart').onclick = () => send({ t: 'calib', action: 'start' });
+  $('calCancel').onclick = () => { send({ t: 'calib', action: 'cancel' }); calibRun = null; scheduleRender(); };
+}
+
+/* ---------- join ---------- */
+function drawJoin() {
+  if (joined) return;
+  const w = 9, h = 9 * innerHeight / innerWidth, room = { w, h, mode: 'spot', listen: { x: w * .72, y: h * .5 } };
+  const ds = [[.5, .12], [.97, .3], [.7, .95]].map(([x, y], i) => ({ id: 'j' + i, x: x * w, y: y * h, trim: 0, online: true }));
+  try { paintHeat($('joinChart'), ds, geometricDelays(ds, room), room, Math.min(1400, innerWidth)); } catch (e) { console.warn(e); }
+}
+addEventListener('resize', drawJoin);
+$('joinName').value = store.get('localStorage', 'roomsync.name') || `MacBook ${10 + Math.floor(Math.random() * 90)}`;
+drawJoin();
+wire();
+$('joinForm').onsubmit = async e => {
+  e.preventDefault();
+  myName = $('joinName').value.trim() || 'Laptop';
+  askListener = $('joinListen').checked ? true : null;
+  store.set('localStorage', 'roomsync.name', myName);
+  const b = $('joinBtn'); b.disabled = true; $('joinError').hidden = true;
+  try { await engine.start(); }
+  catch (err) {
+    console.error(err); b.disabled = false;
+    $('joinError').hidden = false; setText($('joinError'), 'Sound could not start in this browser. Reload the page in an up-to-date Chrome and press Join again.');
+    return;
+  }
+  joined = true; $('join').hidden = true; $('app').hidden = false;
+  $('conn').hidden = false; setText($('conn'), 'Connecting…');
+  keepAwake(); connect();
+};
