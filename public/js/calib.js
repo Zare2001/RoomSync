@@ -1,5 +1,6 @@
 // Browser side of the acoustic calibration: play our chirps, record everybody's, find them.
 import { makeChirp, detectRounds } from './calib-math.js';
+import { sleep } from './timers.js';
 
 const CHIRP_GAIN = 0.5;
 const SEARCH_MS = 300;
@@ -11,7 +12,8 @@ export function setSession(type) {
 /** The microphone in the device itself, not the one of a headset or a Bluetooth speaker. */
 const builtIn = (label) => (/iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 ? /iphone|ipad|built-?in/i : /built-?in|macbook|imac|internal/i).test(label);
 const PLAIN = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const HIDDEN_WAIT = 1500; // Firefox and Safari open no microphone for a page that nobody sees; they answer only when it is seen
+const hidden = () => globalThis.document?.visibilityState === 'hidden';
 
 export class Calibrator {
   constructor(engine, clock) {
@@ -35,7 +37,15 @@ export class Calibrator {
     }
     setSession('play-and-record'); // the only mode in which an iPhone opens the microphone
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: PLAIN });
+      const asked = navigator.mediaDevices.getUserMedia({ audio: PLAIN });
+      const stream = hidden() ? await Promise.race([asked, sleep(HIDDEN_WAIT)]) : await asked;
+      if (!stream) {
+        asked.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {}); // the answer came too late
+        setSession('playback');
+        this.error = 'RoomSync was hidden, so the browser did not open the microphone.';
+        return false;
+      }
+      this.stream = stream;
       await this._preferBuiltIn();
       this.session = Math.random().toString(36).slice(2, 10); // a microphone that opens again may be late by another amount
       const track = this.stream.getAudioTracks()[0], tell = () => this.onmic?.(track.readyState === 'live' && !track.muted);
@@ -135,7 +145,11 @@ export class Calibrator {
     this._cancelled = false;
     let nodes = [], playing = [], unplug = null;
     try {
-      if (!(await this.enableMic())) return [];
+      if (!(await this.enableMic())) {
+        // The others can still hear this device.
+        await this._playOnly({ order, rounds, t0, slotMs, delays, gains }, myId, lead);
+        return [];
+      }
       const ctx = this.engine.ctx;
       if (!ctx) { this.error = 'Sound is not started on this laptop.'; return []; }
       if (!this._modules.has(ctx)) {

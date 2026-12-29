@@ -1,6 +1,7 @@
 import { ClockSync } from './clock.js';
 import { AudioEngine } from './engine.js';
 import { Calibrator } from './calib.js';
+import { later } from './timers.js';
 import { TabCapture } from './capture.js';
 import { computeDelays, geometricDelays, levelGains, dist, SPEED } from './geom.js';
 import { planFor, roles } from './spatial.js';
@@ -104,14 +105,14 @@ function patchRoom(patch, held = false) {
 }
 
 /* ---------- connection ---------- */
-let ws = null, backoff = 500, burst = 0, pingTimer, joined = false, reconnectTimer, link = null;
+let ws = null, backoff = 500, burst = 0, stopPing = () => {}, joined = false, reconnectTimer, link = null;
 function send(msg) { if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; } return false; }
 
 function pingLoop() {
-  clearTimeout(pingTimer);
+  stopPing();
   if (ws?.readyState !== WebSocket.OPEN) return;
   send({ t: 'ping', c: performance.now() });
-  pingTimer = setTimeout(pingLoop, burst > 0 ? (burst--, 50) : 500);
+  stopPing = later(pingLoop, burst > 0 ? (burst--, 50) : 500); // also while another tab is in front
 }
 function pingBurst() { burst = 20; pingLoop(); }
 
@@ -122,7 +123,7 @@ function connect() {
   let lastSeen = performance.now(), closed = false;
   const lost = () => {
     if (closed) return;
-    closed = true; clearInterval(watchdog); clearTimeout(pingTimer);
+    closed = true; clearInterval(watchdog); stopPing();
     if (ws !== sock) return;
     ws = null;
     $('conn').hidden = false; setText($('conn'), 'Connection lost. Reconnecting…');
@@ -172,7 +173,7 @@ let pageVersion = null;
 function standDown(removed = false) {
   const sock = ws;
   ws = null; joined = false; // no reconnect
-  clearTimeout(pingTimer); stopCapture();
+  stopPing(); stopCapture();
   engine.mute(true); engine.stopLive(); engine.setTransport({ state: 'stopped', trackId: null, startAt: 0, position: 0, waitingFor: [] });
   sock?.close(); wake?.release?.().catch(() => {});
   if (removed) {
@@ -414,6 +415,11 @@ let panel = null, screenWin = null;
 const stateListeners = new Set();
 const sharedNow = () => clock.ready ? clock.toShared(performance.now()) : null;
 // What the movie window uses. It is opened by this page and lives on the same clock.
+// What goes wrong on a phone is invisible from here: it goes into the log of the host (data/diag.log).
+let oops = 0;
+const report = text => { if (joined && oops++ < 10) send({ t: 'oops', text: String(text).slice(0, 300) }); };
+addEventListener('error', e => report(`${e.message} ${(e.filename || '').split('/').pop()}:${e.lineno}`));
+addEventListener('unhandledrejection', e => report(e.reason?.stack || e.reason));
 window.roomsync = {
   clock, now: sharedNow, state: () => state, send,
   onState(cb) { stateListeners.add(cb); return () => stateListeners.delete(cb); },
@@ -562,8 +568,9 @@ function makeCard(id) {
   c.err = stat('Sync error', 'How far this laptop is from the shared time now');
   c.ping = stat('Ping', 'Network round trip to the host laptop');
   c.problem = mk('p', 'problem');
-  c.ear = mk('button', 'btn', ''); c.ear.type = 'button';
-  c.ear.onclick = () => patchDevice(id, { role: view().devices.find(d => d.id === id)?.role === 'speaker' ? 'listener' : 'speaker' });
+  c.job = mk('select');
+  for (const [v, t] of [['speaker', 'Speaker'], ['listener', 'Listening spot'], ['remote', 'Remote control']]) { const o = mk('option', '', t); o.value = v; c.job.append(o); }
+  c.job.onchange = () => { c.job.blur(); if (id === myId) chooseRole(c.job.value); else patchDevice(id, { role: c.job.value }); };
   c.level = mk('p', 'fine');
   c.earNote = mk('p', 'fine');
   c.remove = mk('button', 'btn btn-danger', 'Remove'); c.remove.type = 'button';
@@ -573,9 +580,9 @@ function makeCard(id) {
   const svg = el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); el('path', { d: 'M6 9l6 6 6-6' }, svg); c.more.append(svg);
   const ident = mk('div', 'dev-id'), main = mk('div', 'dev-main'), acts = mk('div', 'dev-actions');
   ident.append(c.name, c.sub); main.append(c.dot, ident, c.vol, c.volOut, c.more);
-  acts.append(c.ear, c.remove);
+  acts.append(c.remove);
   c.extra = mk('div', 'dev-extra'); c.extra.id = 'more-' + id; c.extra.hidden = true; c.more.setAttribute('aria-controls', c.extra.id);
-  c.extra.append(c.earNote, c.level, c.extRow, c.plays = row('Plays', c.chan, c.chan), c.fine = row('Fine tune', c.trim, box), c.stats = stats, acts);
+  c.extra.append(row('Used as', c.job, c.job), c.earNote, c.level, c.extRow, c.plays = row('Plays', c.chan, c.chan), c.fine = row('Fine tune', c.trim, box), c.stats = stats, acts);
   c.more.onclick = () => { const open = c.extra.hidden; c.extra.hidden = !open; li.classList.toggle('open', open); setAttr(c.more, 'aria-expanded', open); };
   li.append(main, c.problem, c.extra);
   return c;
@@ -599,8 +606,8 @@ function renderDevices({ devices, room }) {
     setText(c.volOut, vol + '%');
     setText(c.level, num(d.level) && d.level < -0.1 && !silent ? (room.matchLevels !== false ? `Turned down ${(-d.level).toFixed(1)} dB to match the others` : `${(-d.level).toFixed(1)} dB louder than the quietest`) : '');
     c.level.hidden = !c.level.textContent;
-    setText(c.ear, silent ? 'Play music on it' : 'Use as listening spot');
-    setText(c.earNote, d.listener ? 'On the listening spot. It plays no music.' : 'A remote control. It plays no music.');
+    if (live !== c.job) c.job.value = d.role;
+    setText(c.earNote, d.listener ? 'It plays no music and listens where it lies.' : 'It only controls and plays no music.');
     c.earNote.hidden = !silent; c.ext.checked = !!d.ext; c.extRow.hidden = c.vol.hidden = c.volOut.hidden = c.fine.hidden = c.stats.hidden = silent; c.vol.disabled = !d.online;
     c.plays.hidden = silent || room.scene === 'movie' || room.effect === '8d'; // then the place in the room decides
     if (live !== c.chan) c.chan.value = d.channel || 'stereo';
@@ -749,7 +756,7 @@ function renderCalib({ devices }) {
   $('calStart').disabled = speakers.length < 2 || (ear ? missing.includes(ear) : missing.length > 0);
   setText($('calStart'), ear ? 'Tune to the listening spot' : 'Start measuring');
   $('calCheck').hidden = !ear; $('calCheck').disabled = $('calStart').disabled;
-  setText($('calWhy'), speakers.length >= 2 && ear && !missing.includes(ear) && missing.length ? `Ready. Allow the mic on ${names(missing.map(d => d.name))} too, then ${ear.name} is also found on the map.` : speakers.length < 2 ? 'You need at least two laptops.' : missing.length ? `Still missing: ${names(missing.map(d => d.name))}.` : 'All mics are ready. Music will pause while it measures.');
+  setText($('calWhy'), speakers.length >= 2 && ear && !missing.includes(ear) && missing.length ? `Ready. Allow the mic on ${names(missing.map(d => d.name))} too, then ${ear.name} is also found on the map.` : speakers.length < 2 ? 'You need at least two laptops.' : missing.length ? `Still missing: ${names(missing.map(d => d.name))}.` : ear ? 'Ready. Music will pause while it measures.' : 'All mics are ready. Keep RoomSync visible on every device until it is done.');
   const last = state.calib?.last;
   $('calLast').classList.toggle('error', !!last && !last.ok);
   if (!last) { setText($('calLast'), 'Not measured yet. Do this once the laptops are in place.'); return; }
@@ -925,7 +932,11 @@ function wire() {
   $('prevBtn').onclick = () => send({ t: 'spotify', action: 'previous' });
   $('unblock').onclick = () => engine.start().catch(noSound);
   $('myExt').onchange = e => patchDevice(myId, { ext: e.target.checked });
-  for (const r of document.querySelectorAll('input[name=myRole]')) r.addEventListener('change', () => { if (r.checked && state) chooseRole(r.value); });
+  for (const r of document.querySelectorAll('input[name=myRole]')) {
+    const pick = () => { if (r.checked && state && view().devices.find(d => d.id === myId)?.role !== r.value) chooseRole(r.value); };
+    r.addEventListener('change', pick);
+    r.addEventListener('click', () => setTimeout(pick, 0)); // should 'change' ever fail to come
+  }
   if ($('leaveBtn')) $('leaveBtn').onclick = () => { if (APP?.hosting) { tellApp({ t: 'leave' }); return; } joined = false; const s = ws; ws = null; s?.close(); tellApp({ t: 'leave' }); };
   addEventListener('roomsync:haptic', e => tellApp({ t: 'haptic', kind: e.detail || 'light' }));
   $('spStart').onclick = () => send({ t: 'live', action: 'start', source: 'app' });

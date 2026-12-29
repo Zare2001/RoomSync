@@ -79,7 +79,7 @@ Sound needs about 3 ms per metre, so it cannot line up exactly everywhere at onc
 Each laptop chirps a few times and listens to the others. RoomSync then knows the real delay, loudness and place of every device. It times the direct sound, not the reflections from the walls.
 
 1. Every device asks for its microphone when it joins. Choose **Allow on every visit**, then it asks only once. Press **Tune the room** on the right. Use the built-in speakers at about 60% volume.
-2. Keep the page in front on every laptop, keep the room quiet and start.
+2. Keep RoomSync visible on every laptop, because browsers open no microphone for a hidden tab. Keep the room quiet and start. With [a phone on the listening spot](#a-phone-on-the-listening-spot) only that phone has to listen, and the laptops may show something else.
 3. If the map comes out turned or mirrored, use the buttons under it. Sound tells distances, not directions.
 
 Play `Click test` to check: at the listening point you should hear one click, not two.
@@ -113,7 +113,7 @@ The app contains the same server as the Mac (`phone-host.js` starts it, in Node.
 3. For the place on the map as well: allow the microphone on at least three laptops (**Tune the room**). This takes three laptops.
 4. Press **Tune the room to this spot**. The laptops chirp; then RoomSync checks the result and shows how far apart they arrive. Moved the phone? Tune again.
 
-Keep the phone's screen on while it measures. Any laptop can do this too: **Use as listening spot** in the list.
+Keep the phone's screen on while it measures. Any laptop can do this too: open it in the device list and choose **Used as: Listening spot**.
 
 ## Bluetooth speakers and TVs
 
