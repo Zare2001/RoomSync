@@ -154,7 +154,7 @@ UIAlertController *RSIdentityQuestion(NSString *room, void (^answer)(BOOL)) {
     RSRoom *address = [RSTrustStore lastAddress];
     if (address) {
         NSString *pin = [RSTrustStore fingerprintForRoom:address];
-        for (RSRoom *room in found) if (pin && [room.fingerprint isEqualToString:pin]) { address = nil; break; }
+        for (RSRoom *room in found) if ((pin && [room.fingerprint isEqualToString:pin]) || [room.key isEqualToString:address.key]) { address = nil; break; }
         if (address) [all addObject:address];
     }
 
@@ -167,7 +167,7 @@ UIAlertController *RSIdentityQuestion(NSString *room, void (^answer)(BOOL)) {
         __weak RSPickerViewController *weakSelf = self;
         for (RSRoom *room in all) {
             BOOL last = [RSTrustStore isLastRoom:room];
-            NSString *below = !room.found ? @"Used last time. Tap to try it again." : last ? @"Used last time" : @"In your Wi-Fi";
+            NSString *below = room.hotspot ? (last ? @"Used last time" : @"On this hotspot") : !room.found ? @"Used last time. Tap to try it again." : last ? @"Used last time" : @"In your Wi-Fi";
             UIButton *button = RSButton(room.name, below, room.phone ? @"iphone" : @"laptopcomputer", RSButtonRoom, ^{ [weakSelf connectTo:room byItself:NO]; });
             button.accessibilityLabel = [NSString stringWithFormat:@"Join %@", room.name];
             button.accessibilityHint = below;

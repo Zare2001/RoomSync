@@ -31,6 +31,9 @@ test('the app hears in JSON where the server is and who is there; the server end
   assert.match(run.fp, /^[0-9a-f]{64}$/);
   assert.ok(Array.isArray(run.urls));
   assert.deepEqual(await s.heard('room'), { t: 'room', n: 0, here: false, updated: false });
+  // Another RoomSync asks whose room this is, where announcements do not get through.
+  const about = await new Promise((r, j) => { require('https').get(`${run.url}/about`, { rejectUnauthorized: false }, (res) => { let b = ''; res.on('data', (d) => { b += d; }).on('end', () => r(JSON.parse(b))); }).on('error', j); });
+  assert.equal(about.app, 'roomsync'); assert.ok(about.name); assert.equal(about.phone, false);
   const { WebSocket } = require('ws');
   const ws = new WebSocket(`wss://localhost:${run.port}/ws`, { rejectUnauthorized: false, origin: run.url });
   await new Promise((r) => { ws.on('open', r); });

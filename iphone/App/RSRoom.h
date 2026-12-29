@@ -14,11 +14,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL found; // through Bonjour
 @property (nonatomic, readonly) BOOL phone; // the host is an iPhone, as far as known
 @property (nonatomic, readonly) BOOL own;   // the host is this device
+@property (nonatomic, readonly) BOOL hotspot; // an address that answered on a personal hotspot; nobody typed it
 /// "192.168.1.20:8443"; for found rooms their name.
 @property (nonatomic, readonly) NSString *key;
 
 + (instancetype)foundWithName:(NSString *)name endpoint:(nw_endpoint_t)endpoint fingerprint:(nullable NSString *)fingerprint phone:(BOOL)phone;
 + (instancetype)addressWithHost:(NSString *)host port:(uint16_t)port;
++ (instancetype)hotspotWithHost:(NSString *)host port:(uint16_t)port phone:(BOOL)phone;
 + (instancetype)ownWithName:(NSString *)name port:(uint16_t)port fingerprint:(NSString *)fingerprint;
 @end
 

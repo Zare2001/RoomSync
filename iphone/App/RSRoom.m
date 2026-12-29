@@ -25,6 +25,15 @@
                              endpoint:nw_endpoint_create_host(host.UTF8String, portText.UTF8String) fingerprint:nil];
 }
 
++ (instancetype)hotspotWithHost:(NSString *)host port:(uint16_t)port phone:(BOOL)phone {
+    NSString *portText = [NSString stringWithFormat:@"%d", port];
+    NSString *name = phone ? @"iPhone with the hotspot" : [@"RoomSync at " stringByAppendingString:host];
+    RSRoom *room = [[self alloc] initWithName:name host:host port:port endpoint:nw_endpoint_create_host(host.UTF8String, portText.UTF8String) fingerprint:nil];
+    room->_phone = phone;
+    room->_hotspot = YES;
+    return room;
+}
+
 + (instancetype)ownWithName:(NSString *)name port:(uint16_t)port fingerprint:(NSString *)fingerprint {
     NSString *portText = [NSString stringWithFormat:@"%d", port];
     RSRoom *room = [[self alloc] initWithName:name host:@"127.0.0.1" port:port

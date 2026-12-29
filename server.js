@@ -14,7 +14,7 @@ const { Room } = require('./lib/room');
 const { createHandler } = require('./lib/http');
 const { attachSockets } = require('./lib/sockets');
 const { publicUrls } = require('./lib/net');
-const { Announcer } = require('./lib/announce');
+const { Announcer, computerName } = require('./lib/announce');
 const { AppLink } = require('./lib/app-link');
 const { AppTap } = require('./lib/tap');
 const { Spotify } = require('./lib/spotify');
@@ -87,7 +87,7 @@ async function start({
   musicDir = path.join(__dirname, 'music'), dataDir = path.join(__dirname, 'data'), publicDir = path.join(__dirname, 'public'),
   moviesDir = path.join(__dirname, 'movies'), movieTools = MovieLibrary.tools(),
   maxUpload, roomOptions, announcer = null, openssl = true, makeBuiltins = ensureBuiltins, onAddress = () => {},
-  host = { platform: process.platform === 'darwin' ? 'mac' : 'other' },
+  host = { platform: process.platform === 'darwin' ? 'mac' : 'other' }, name = '',
   live = {
     appSupported: AppTap.supported() && Spotify.supported(),
     makeTap: ({ bundlePrefix } = {}) => new AppTap({ dataDir, bundlePrefix }),
@@ -136,7 +136,7 @@ async function start({
       },
     });
 
-    server = https.createServer({ cert, key, noDelay: true }, createHandler({ publicDir, library, movies: movieLibrary, handleMovieHttp }));
+    server = https.createServer({ cert, key, noDelay: true }, createHandler({ publicDir, library, movies: movieLibrary, handleMovieHttp, about: () => ({ name: name ||= Announcer.supported() ? computerName() : 'RoomSync', phone: host.platform === 'phone' }) }));
     server.requestTimeout = 6 * 3600 * 1000; // a big upload over slow Wi-Fi
     let actualPort = port;
     sockets = attachSockets(server, room, { urls: () => publicUrls(actualPort), version: pageVersion(publicDir) });

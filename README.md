@@ -7,6 +7,7 @@ Play your Spotify on several MacBooks in one room, in time with each other. One 
 **As an app.** Double-click **mac/Install on Mac.command** once. RoomSync is then in your Applications, with everything it needs inside. Open it and the page opens; its icon in the Dock and the menu bar has the address for other devices, Restart, Open at Login and Quit.
 
 - The first time, macOS asks whether RoomSync may open its folder, find devices in your network, and later control Spotify. Allow all three.
+- When somebody else already has a room in your network, for example an iPhone, the app asks whether you want to join it. Later you find it in the menu bar as **Join the Room of …**. While you are in another room, this Mac hosts nothing.
 - The app starts the RoomSync that is in this folder, so leave the folder where it is. Your music and settings are in it.
 - You need macOS 13 or newer and Apple's command line tools (`xcode-select --install`). The log is `data/mac-app.log`.
 
@@ -102,7 +103,7 @@ In the app, tap **Host on this iPhone**. No Mac has to run RoomSync then: laptop
 
 - Music: Spotify or another music app on the iPhone (**Play music from this iPhone**), files from the iPhone, or Spotify in a Chrome tab that a laptop shares.
 - Not on an iPhone host: movie files.
-- Use normal Wi-Fi, and keep the app open. It tries to go on while the iPhone is locked, but iOS decides.
+- Use normal Wi-Fi or the iPhone's own hotspot, and keep the app open. A Mac with the RoomSync app finds the room by itself. It tries to go on while the iPhone is locked, but iOS decides.
 
 The app contains the same server as the Mac (`phone-host.js` starts it, in Node.js for iOS). The app sends it `start`, `stop` and `wake` as lines of JSON through a pipe.
 

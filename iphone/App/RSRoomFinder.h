@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// iOS refused more than once in a row: it is not only the question that is still on the screen.
 @property (nonatomic, readonly) BOOL denied;
 @property (nonatomic, copy, nullable) void (^onChange)(void);
+/// While a room is open, the places on a hotspot are not asked: that would only cost Wi-Fi.
+@property (nonatomic) BOOL inRoom;
 
 /// Starts, or starts afresh. Rooms that are already known stay in the list until the new search has had its time.
 - (void)start;

@@ -130,3 +130,13 @@ bool RSFingerprintNormalize(const char *text, size_t length, char out[RS_FINGERP
     if (n != RS_FINGERPRINT_LEN) { out[0] = 0; return false; }
     return true;
 }
+
+int RSHotspotPeers(uint32_t own, uint32_t out[13]) {
+    const uint32_t net = 0xac140a00; // 172.20.10.0
+    if ((own & 0xfffffff0u) != net) return 0;
+    uint32_t place = own & 15;
+    if (place == 0 || place == 15) return 0;
+    int n = 0;
+    for (uint32_t i = 1; i < 15; i++) if (i != place) out[n++] = net + i;
+    return n;
+}

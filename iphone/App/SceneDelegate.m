@@ -53,6 +53,7 @@
 - (void)showPicker:(BOOL)autoConnect {
     __weak SceneDelegate *weakSelf = self;
     _roomScreen = nil;
+    _finder.inRoom = NO;
     _picker = [[RSPickerViewController alloc] initWithFinder:_finder autoConnect:autoConnect connected:^(RSRoom *room, RSTunnel *tunnel) {
         [weakSelf showRoom:room tunnel:tunnel];
     }];
@@ -62,6 +63,7 @@
 - (void)showRoom:(RSRoom *)room tunnel:(RSTunnel *)tunnel {
     __weak SceneDelegate *weakSelf = self;
     _picker = nil;
+    _finder.inRoom = YES;
     _roomScreen = [[RSRoomViewController alloc] initWithRoom:room tunnel:tunnel leave:^{ [weakSelf showPicker:NO]; }];
     // The search goes on: it is how a new certificate of the host becomes known.
     _finder.onChange = ^{

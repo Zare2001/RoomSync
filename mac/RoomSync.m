@@ -8,6 +8,8 @@
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <arpa/inet.h>
 #import <dns_sd.h>
+#import <ifaddrs.h>
+#import <net/if.h>
 
 static NSString *const kFolder = @"folder";     // where RoomSync is, if it was moved after the installation
 static NSString *const kWindow = @"ownWindow";  // a Chrome window without tabs, instead of a tab in the usual browser
@@ -121,6 +123,204 @@ static void DNSSD_API registered(DNSServiceRef service, DNSServiceFlags flags, D
 }
 @end
 
+/// What a tool prints, or nil. Not on the main queue: it waits.
+static NSString *outputOf(NSString *tool, NSArray<NSString *> *arguments) {
+    NSTask *task = [NSTask new];
+    NSPipe *pipe = [NSPipe pipe];
+    task.executableURL = [NSURL fileURLWithPath:tool];
+    task.arguments = arguments;
+    task.standardOutput = pipe;
+    task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    if (![task launchAndReturnError:NULL]) return nil;
+    NSData *data = [pipe.fileHandleForReading readDataToEndOfFileAndReturnError:NULL];
+    [task waitUntilExit];
+    return data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+}
+
+// ---------- rooms of others ----------
+
+/// A room that another Mac or an iPhone hosts in the same network.
+@interface RSRoom : NSObject
+@property (nonatomic, copy) NSString *name, *url;
+@property (nonatomic, copy, nullable) NSString *fingerprint;
+@end
+@implementation RSRoom
+@end
+
+/// One announcement, on its way to an address.
+@interface RSSighting : NSObject
+@end
+@implementation RSSighting {
+@public
+    DNSServiceRef resolve, lookup;
+    NSString *name, *fingerprint, *address;
+    uint16_t port;
+    __weak id finder;
+}
+- (void)drop {
+    if (lookup) DNSServiceRefDeallocate(lookup);
+    if (resolve) DNSServiceRefDeallocate(resolve);
+    lookup = resolve = NULL;
+}
+@end
+
+/// Finds rooms by their announcement and, since those do not always get through on an iPhone's own hotspot, by asking the
+/// iPhone there. Main queue only.
+@interface RSFinder : NSObject
+@property (nonatomic, readonly) NSArray<RSRoom *> *rooms;
+@property (nonatomic, copy) void (^log)(NSString *);
+- (void)start;
+@end
+
+@implementation RSFinder {
+    DNSServiceRef _browse;
+    NSMutableDictionary<NSString *, RSSighting *> *_seen;
+    RSRoom *_hotspot;
+    BOOL _asking;
+    NSTimer *_timer;
+}
+
+- (void)start {
+    _seen = [NSMutableDictionary new];
+    [self browse];
+    [self askHotspot];
+    _timer = [NSTimer timerWithTimeInterval:8 target:self selector:@selector(askHotspot) userInfo:nil repeats:YES];
+    _timer.tolerance = 2;
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
+/// The Wi-Fi comes first. An address that starts with 169.254 is usually the USB cable of an iPhone, and gone when it is pulled out.
+static int distance(NSString *url) { return [url hasPrefix:@"https://127."] ? 2 : [url hasPrefix:@"https://169.254."] ? 1 : 0; }
+
+- (NSArray<RSRoom *> *)rooms {
+    NSMutableDictionary<NSString *, RSRoom *> *found = [NSMutableDictionary new]; // by address: one room can be seen on two interfaces
+    if (_hotspot) found[_hotspot.url] = _hotspot;
+    for (RSSighting *s in _seen.allValues) {
+        if (!s->address || !s->port) continue;
+        RSRoom *room = [RSRoom new];
+        room.name = s->name;
+        room.fingerprint = s->fingerprint;
+        room.url = [NSString stringWithFormat:@"https://%@:%d", s->address, s->port];
+        found[room.url] = room;
+    }
+    NSMutableDictionary<NSString *, RSRoom *> *once = [NSMutableDictionary new]; // and at two addresses
+    for (RSRoom *room in found.allValues) {
+        NSString *key = room.fingerprint ?: room.url;
+        RSRoom *other = once[key];
+        int a = distance(room.url), b = distance(other.url);
+        if (!other || a < b || (a == b && [room.url compare:other.url] == NSOrderedAscending)) once[key] = room;
+    }
+    return [once.allValues sortedArrayUsingComparator:^(RSRoom *a, RSRoom *b) { return [a.name localizedStandardCompare:b.name]; }];
+}
+
+static void DNSSD_API resolved(DNSServiceRef, DNSServiceFlags, uint32_t, DNSServiceErrorType, const char *, const char *, uint16_t, uint16_t, const unsigned char *, void *);
+static void DNSSD_API located(DNSServiceRef, DNSServiceFlags, uint32_t, DNSServiceErrorType, const char *, const struct sockaddr *, uint32_t, void *);
+
+static void DNSSD_API browsed(DNSServiceRef service, DNSServiceFlags flags, uint32_t interface, DNSServiceErrorType error, const char *name,
+                              const char *type, const char *domain, void *context) {
+    RSFinder *me = (__bridge RSFinder *)context;
+    if (me->_browse != service) return;
+    if (error != kDNSServiceErr_NoError) { [me again:error]; return; }
+    NSString *key = [NSString stringWithFormat:@"%s|%u", name, interface];
+    [me->_seen[key] drop];
+    me->_seen[key] = nil;
+    if (!(flags & kDNSServiceFlagsAdd)) return;
+    RSSighting *s = [RSSighting new];
+    s->name = [NSString stringWithUTF8String:name] ?: @"RoomSync";
+    s->finder = me;
+    me->_seen[key] = s;
+    if (DNSServiceResolve(&s->resolve, 0, interface, name, type, domain, resolved, (__bridge void *)s) == kDNSServiceErr_NoError)
+        DNSServiceSetDispatchQueue(s->resolve, dispatch_get_main_queue());
+    else s->resolve = NULL;
+}
+
+static void DNSSD_API resolved(DNSServiceRef service, DNSServiceFlags flags, uint32_t interface, DNSServiceErrorType error, const char *fullname,
+                               const char *host, uint16_t port, uint16_t length, const unsigned char *text, void *context) {
+    (void)flags; (void)fullname;
+    RSSighting *s = (__bridge RSSighting *)context;
+    if (s->resolve != service || error != kDNSServiceErr_NoError) return;
+    s->port = ntohs(port);
+    uint8_t size = 0;
+    const void *value = TXTRecordGetValuePtr(length, text, "fp", &size);
+    s->fingerprint = value ? [[[NSString alloc] initWithBytes:value length:size encoding:NSASCIIStringEncoding] lowercaseString] : nil;
+    if (s->lookup) DNSServiceRefDeallocate(s->lookup);
+    s->lookup = NULL;
+    if (DNSServiceGetAddrInfo(&s->lookup, 0, interface, kDNSServiceProtocol_IPv4, host, located, (__bridge void *)s) == kDNSServiceErr_NoError)
+        DNSServiceSetDispatchQueue(s->lookup, dispatch_get_main_queue());
+    else s->lookup = NULL;
+}
+
+static void DNSSD_API located(DNSServiceRef service, DNSServiceFlags flags, uint32_t interface, DNSServiceErrorType error, const char *host,
+                              const struct sockaddr *address, uint32_t ttl, void *context) {
+    (void)interface; (void)host; (void)ttl;
+    RSSighting *s = (__bridge RSSighting *)context;
+    if (s->lookup != service || error != kDNSServiceErr_NoError || !(flags & kDNSServiceFlagsAdd) || !address || address->sa_family != AF_INET) return;
+    char text[INET_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET, &((const struct sockaddr_in *)(const void *)address)->sin_addr, text, sizeof text)) return;
+    s->address = [NSString stringWithUTF8String:text];
+    RSFinder *finder = s->finder;
+    if (finder.log) finder.log([NSString stringWithFormat:@"a room nearby: \"%@\" at %@:%d", s->name, s->address, s->port]);
+}
+
+- (void)browse {
+    DNSServiceErrorType error = DNSServiceBrowse(&_browse, 0, kDNSServiceInterfaceIndexAny, "_roomsync._tcp", "local.", browsed, (__bridge void *)self);
+    if (error) { _browse = NULL; [self again:error]; return; }
+    DNSServiceSetDispatchQueue(_browse, dispatch_get_main_queue());
+}
+
+- (void)again:(DNSServiceErrorType)error {
+    if (_log) _log([NSString stringWithFormat:@"looking for rooms: error %d", (int)error]);
+    for (RSSighting *s in _seen.allValues) [s drop];
+    [_seen removeAllObjects];
+    if (_browse) DNSServiceRefDeallocate(_browse);
+    _browse = NULL;
+    __weak RSFinder *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weakSelf browse]; });
+}
+
+/// Is this Mac on the hotspot of an iPhone? There the Macs get 172.20.10.2 and up, and the iPhone is always 172.20.10.1.
+static BOOL onHotspot(void) {
+    struct ifaddrs *list = NULL;
+    BOOL yes = NO;
+    if (getifaddrs(&list)) return NO;
+    for (struct ifaddrs *i = list; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP)) continue;
+        uint32_t a = ntohl(((const struct sockaddr_in *)(const void *)i->ifa_addr)->sin_addr.s_addr);
+        if ((a & 0xfffffff0) == 0xac140a00 && (a & 15) > 1) yes = YES;
+    }
+    freeifaddrs(list);
+    return yes;
+}
+
+- (void)askHotspot {
+    if (_asking) return;
+    if (!onHotspot()) { _hotspot = nil; return; }
+    _asking = YES;
+    NSString *url = [NSString stringWithFormat:@"https://172.20.10.1:%d", kPort];
+    __weak RSFinder *weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        // Only looks whether a RoomSync answers there; nothing is sent. The browser checks the certificate with the person.
+        NSString * (^get)(NSString *) = ^(NSString *path) { return outputOf(@"/usr/bin/curl", @[ @"-sk", @"-m", @"4", @"--noproxy", @"*", [url stringByAppendingString:path] ]); };
+        NSData *json = [get(@"/about") dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *about = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL] : nil;
+        BOOL told = [about isKindOfClass:NSDictionary.class] && [about[@"app"] isEqual:@"roomsync"];
+        BOOL there = told || (json && [get(@"/") containsString:@"<title>RoomSync"]); // older ones do not know that question
+        NSString *name = told && [about[@"name"] isKindOfClass:NSString.class] && [about[@"name"] length] ? about[@"name"] : @"iPhone";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RSFinder *me = weakSelf;
+            if (!me) return;
+            me->_asking = NO;
+            if (!there) { me->_hotspot = nil; return; }
+            if (me->_hotspot) return;
+            me->_hotspot = [RSRoom new];
+            me->_hotspot.name = name;
+            me->_hotspot.url = url;
+            if (me->_log) me->_log(@"a room nearby: the iPhone of this hotspot");
+        });
+    });
+}
+@end
+
 // ---------- the server ----------
 
 @interface RSServer : NSObject
@@ -213,20 +413,6 @@ static void DNSSD_API registered(DNSServiceRef service, DNSServiceFlags flags, D
 
 // ---------- another RoomSync that runs already ----------
 
-/// What a tool prints, or nil. Not on the main queue: it waits.
-static NSString *outputOf(NSString *tool, NSArray<NSString *> *arguments) {
-    NSTask *task = [NSTask new];
-    NSPipe *pipe = [NSPipe pipe];
-    task.executableURL = [NSURL fileURLWithPath:tool];
-    task.arguments = arguments;
-    task.standardOutput = pipe;
-    task.standardError = NSFileHandle.fileHandleWithNullDevice;
-    if (![task launchAndReturnError:NULL]) return nil;
-    NSData *data = [pipe.fileHandleForReading readDataToEndOfFileAndReturnError:NULL];
-    [task waitUntilExit];
-    return data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-}
-
 /// The process of a RoomSync that start.command runs from the same folder, or 0. Nothing else is ever stopped.
 static pid_t serverInTerminal(NSString *folder) {
     NSString *pids = outputOf(@"/usr/sbin/lsof", @[ @"-nP", @"-t", [NSString stringWithFormat:@"-iTCP:%d", kPort], @"-sTCP:LISTEN" ]);
@@ -261,9 +447,12 @@ static void soon(void (^block)(void)) {
     RSLog *_log;
     RSServer *_server;
     RSAnnouncer *_announcer;
+    RSFinder *_finder;
+    RSRoom *_joined; // this Mac is in the room of somebody else, and hosts nothing
     NSStatusItem *_item;
     id _activity;
-    NSString *_folder, *_problem, *_url;
+    NSString *_folder, *_problem, *_url, *_fingerprint;
+    NSDate *_opened;
     NSArray<NSString *> *_urls;
     RSState _state;
     NSInteger _others;
@@ -287,6 +476,10 @@ static void soon(void (^block)(void)) {
     __weak RSApp *weakSelf = self;
     _announcer = [RSAnnouncer new];
     _announcer.log = ^(NSString *line) { RSApp *me = weakSelf; if (me) [me->_log line:line]; };
+    _finder = [RSFinder new];
+    _finder.log = _announcer.log;
+    _opened = NSDate.date;
+    [_finder start];
     _server = [RSServer new];
     _server.onMessage = ^(NSDictionary *m) { [weakSelf heard:m]; };
     _server.onExit = ^(int code) { [weakSelf ended:code]; };
@@ -400,9 +593,10 @@ static void soon(void (^block)(void)) {
         _url = [m[@"url"] description];
         _urls = [m[@"urls"] isKindOfClass:NSArray.class] ? m[@"urls"] : @[];
         [_log line:[NSString stringWithFormat:@"running at %@", [_urls componentsJoinedByString:@" "]]];
-        [_announcer announcePort:(uint16_t)[m[@"port"] intValue] fingerprint:[m[@"fp"] description]];
+        _fingerprint = [m[@"fp"] description];
+        [_announcer announcePort:(uint16_t)[m[@"port"] intValue] fingerprint:_fingerprint];
         [self show:RSRunning problem:nil];
-        if (first && _openWhenReady) [self openWhenNeeded];
+        if (first && _openWhenReady) [self lookAround];
         _openWhenReady = NO;
     } else if ([t isEqualToString:@"room"]) {
         _others = [m[@"n"] integerValue];
@@ -423,6 +617,7 @@ static void soon(void (^block)(void)) {
     _others = 0;
     _here = _updated = NO;
     if (_quitting) { [NSApp replyToApplicationShouldTerminate:YES]; return; }
+    if (_joined) { [self show:RSStopped problem:nil]; return; }
     if (code == 75 || _restarting) { _restarting = NO; [self launch]; return; } // the pages that are open come back by themselves
     if ([problem isEqualToString:@"port"]) { [self portTaken]; return; }
     if (!problem && _state == RSRunning) { // it broke down while it was running
@@ -489,6 +684,7 @@ static void soon(void (^block)(void)) {
 - (void)restart:(id)sender {
     (void)sender;
     _crashes = 0;
+    if (_joined) { _joined = nil; _openWhenReady = YES; _opened = nil; }
     if (!_server.alive) { [self findFolder]; return; }
     _restarting = YES;
     [self show:RSStarting problem:nil];
@@ -517,6 +713,62 @@ static void soon(void (^block)(void)) {
     return NSTerminateLater;
 }
 
+// ----- rooms of others -----
+
+/// Those of others, without our own.
+- (NSArray<RSRoom *> *)nearby {
+    NSMutableArray *list = [NSMutableArray new];
+    for (RSRoom *room in _finder.rooms) if (!room.fingerprint || ![room.fingerprint isEqualToString:_fingerprint]) [list addObject:room];
+    return list;
+}
+
+/// Just opened: is there a room already? Announcements take a moment to come in.
+- (void)lookAround {
+    NSTimeInterval left = _opened ? 1.8 + _opened.timeIntervalSinceNow : 0; // nil: somebody chose to host here
+    BOOL ask = _opened != nil;
+    _opened = nil;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0, left) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        RSRoom *room = ask && self->_state == RSRunning && self->_others == 0 ? self.nearby.firstObject : nil;
+        if (room) soon(^{ [self offer:room]; });
+        else [self openWhenNeeded];
+    });
+}
+
+- (void)offer:(RSRoom *)room {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = [NSString stringWithFormat:@"“%@” already has a room here", room.name];
+    alert.informativeText = @"Join it to play along with the others, or start a room of your own on this Mac.";
+    [alert addButtonWithTitle:[NSString stringWithFormat:@"Join “%@”", room.name]];
+    [alert addButtonWithTitle:@"Host on This Mac"];
+    [NSApp activateIgnoringOtherApps:YES];
+    if ([alert runModal] == NSAlertFirstButtonReturn) [self join:room];
+    else [self openWhenNeeded];
+}
+
+- (void)joinFromMenu:(NSMenuItem *)item {
+    RSRoom *room = item.representedObject;
+    if (_server.alive && _others > 0) {
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = [NSString stringWithFormat:@"Leave your own room and join “%@”?", room.name];
+        alert.informativeText = _others == 1 ? @"One other device is in your room. The music stops there." : [NSString stringWithFormat:@"%ld other devices are in your room. The music stops there.", (long)_others];
+        [alert addButtonWithTitle:@"Join"];
+        [alert addButtonWithTitle:@"Cancel"];
+        [NSApp activateIgnoringOtherApps:YES];
+        if ([alert runModal] != NSAlertFirstButtonReturn) return;
+    }
+    [self join:room];
+}
+
+/// This Mac stops hosting: two rooms on one Mac would play over each other.
+- (void)join:(RSRoom *)room {
+    [_log line:[NSString stringWithFormat:@"joining \"%@\" at %@", room.name, room.url]];
+    _joined = room;
+    _openWhenReady = NO;
+    if (_server.alive) [_server stop];
+    [self show:RSStopped problem:nil];
+    [self browse:room.url];
+}
+
 // ----- the page -----
 
 - (void)openWhenNeeded {
@@ -529,6 +781,11 @@ static void soon(void (^block)(void)) {
 
 - (void)openPage:(id)sender {
     (void)sender;
+    if (_joined) {
+        for (RSRoom *room in self.nearby) if (_joined.fingerprint && [room.fingerprint isEqualToString:_joined.fingerprint]) _joined = room; // it may have moved
+        [self browse:_joined.url];
+        return;
+    }
     if (_state != RSRunning || !_url) { if (_state == RSStopped) [self restart:nil]; else _openWhenReady = YES; return; }
     NSWorkspace *space = NSWorkspace.sharedWorkspace;
     NSURL *page = [NSURL URLWithString:_url], *chrome = [space URLForApplicationWithBundleIdentifier:kChrome];
@@ -537,10 +794,16 @@ static void soon(void (^block)(void)) {
         NSURL *browser = tab ? [space URLForApplicationToOpenURL:page] : chrome;
         if (browser) { [space openApplicationAtURL:browser configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil]; return; }
     }
-    if (tab) { [space openURL:page]; return; }
+    [self browse:_url];
+}
+
+- (void)browse:(NSString *)url {
+    NSWorkspace *space = NSWorkspace.sharedWorkspace;
+    NSURL *page = [NSURL URLWithString:url], *chrome = [space URLForApplicationWithBundleIdentifier:kChrome];
+    if (![NSUserDefaults.standardUserDefaults boolForKey:kWindow] || !chrome) { [space openURL:page]; return; }
     // Chrome shows a page as a window of its own, without tabs and address bar.
     NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
-    how.arguments = @[ [@"--app=" stringByAppendingString:_url], @"--window-size=1440,900" ];
+    how.arguments = @[ [@"--app=" stringByAppendingString:url], @"--window-size=1440,900" ];
     how.createsNewApplicationInstance = YES; // hands the page over to the Chrome that runs, and ends
     [space openApplicationAtURL:chrome configuration:how completionHandler:^(NSRunningApplication *app, NSError *error) {
         if (!app && error) dispatch_async(dispatch_get_main_queue(), ^{ [NSWorkspace.sharedWorkspace openURL:page]; });
@@ -644,10 +907,14 @@ static void soon(void (^block)(void)) {
     BOOL runs = _state == RSRunning;
     add([self status], nil, NO);
     [menu addItem:NSMenuItem.separatorItem];
-    add(@"Open RoomSync", @selector(openPage:), runs);
-    if (_urls.count) add([@"Copy Address for Other Devices  " stringByAppendingString:_urls[0]], @selector(copyAddress:), runs);
+    add(_joined ? [NSString stringWithFormat:@"Open the Room of “%@”", _joined.name] : @"Open RoomSync", @selector(openPage:), runs || _joined);
+    if (_urls.count && !_joined) add([@"Copy Address for Other Devices  " stringByAppendingString:_urls[0]], @selector(copyAddress:), runs);
     [menu addItem:NSMenuItem.separatorItem];
-    add(_state == RSStopped ? @"Start" : _updated ? @"Restart to Use the New Version" : @"Restart", @selector(restart:), _state != RSStarting);
+    for (RSRoom *room in self.nearby) {
+        if ([room.url isEqualToString:_joined.url] || (_joined.fingerprint && [room.fingerprint isEqualToString:_joined.fingerprint])) continue;
+        add([NSString stringWithFormat:@"Join the Room of “%@”", room.name], @selector(joinFromMenu:), YES).representedObject = room;
+    }
+    add(_joined ? @"Host on This Mac Instead" : _state == RSStopped ? @"Start" : _updated ? @"Restart to Use the New Version" : @"Restart", @selector(restart:), _state != RSStarting);
     add(@"Show RoomSync Folder", @selector(showFolder:), _folder != nil);
     [menu addItem:NSMenuItem.separatorItem];
     add(@"Open at Login", @selector(toggleLogin:), YES).state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled ? NSControlStateValueOn : NSControlStateValueOff;
@@ -660,6 +927,7 @@ static void soon(void (^block)(void)) {
 }
 
 - (NSString *)status {
+    if (_joined) return [NSString stringWithFormat:@"In the room of “%@”", _joined.name];
     if (_state == RSStarting) return @"Starting…";
     if (_state == RSStopped) return _problem ?: @"Not running";
     return _others == 0 ? @"Running, no other devices yet" : _others == 1 ? @"Running, 1 other device" : [NSString stringWithFormat:@"Running, %ld other devices", (long)_others];
@@ -673,7 +941,7 @@ static void soon(void (^block)(void)) {
 
 - (void)refresh {
     _item.button.toolTip = [@"RoomSync: " stringByAppendingString:[self status]];
-    _item.button.appearsDisabled = _state != RSRunning;
+    _item.button.appearsDisabled = _state != RSRunning && !_joined;
     NSApp.dockTile.badgeLabel = _updated ? @"New" : nil;
 }
 @end

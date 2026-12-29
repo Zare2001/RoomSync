@@ -23,7 +23,7 @@ macOS does not want to open the file? Open Terminal, type `bash`, a space, drag 
 
 ## Use
 
-Start RoomSync on the Mac (`start.command`), open the app on the iPhone, and tap **Allow** when it asks about devices in your local network. Both must be in the same Wi-Fi.
+Start RoomSync on the Mac (the RoomSync app or `start.command`), open the app on the iPhone, and tap **Allow** when it asks about devices in your local network. Both must be in the same Wi-Fi, or one on the hotspot of the other. All rooms nearby are in the list; to go to another one later, tap **+** and then **Change room**.
 
 ## Play from Spotify or another music app on the iPhone
 

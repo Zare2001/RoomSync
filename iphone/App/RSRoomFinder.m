@@ -3,7 +3,13 @@
 #import "RSHost.h"
 #import "RSLog.h"
 #import <UIKit/UIKit.h>
+#import <arpa/inet.h>
 #import <dns_sd.h>
+#import <fcntl.h>
+#import <ifaddrs.h>
+#import <net/if.h>
+#import <poll.h>
+#import <sys/socket.h>
 
 @implementation RSRoomFinder {
     nw_browser_t _browser;
@@ -11,6 +17,7 @@
     NSMutableDictionary<NSString *, RSRoom *> *_found;
     BOOL _settled; // this search has replaced what the one before it had found
     int _denials, _deniedRun;
+    NSArray<RSRoom *> *_hotspot; // where announcements may not get through
     NSTimeInterval _started;
 }
 
@@ -18,6 +25,7 @@
     if ((self = [super init])) {
         _found = [NSMutableDictionary dictionary];
         _rooms = @[];
+        _hotspot = @[];
     }
     return self;
 }
@@ -87,6 +95,7 @@
     });
     // Wi-Fi loses some of these questions. As long as nothing was found, ask again.
     [self restartAfter:12 ifStill:run];
+    [self lookOnHotspot:run];
 }
 
 - (void)startIfEmpty {
@@ -100,6 +109,74 @@
         if (!me || run != me->_run || me->_found.count > 0) return;
         // Not while iOS is asking the person whether this may be done at all.
         if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) [me start]; else [me restartAfter:2 ifStill:run];
+    });
+}
+
+#pragma mark Personal hotspot
+
+/// Which of these take a connection to RoomSync's port? Waits at most 1.2 seconds; not on the main queue.
+static NSArray<NSString *> *whoAnswers(const uint32_t *places, int count, uint16_t port) {
+    struct pollfd waiting[13];
+    for (int i = 0; i < count; i++) {
+        struct sockaddr_in to = {.sin_len = sizeof to, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(places[i])};
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        waiting[i] = (struct pollfd){.fd = fd, .events = POLLOUT};
+        if (fd < 0) continue;
+        fcntl(fd, F_SETFL, O_NONBLOCK);
+        connect(fd, (const struct sockaddr *)&to, sizeof to);
+    }
+    NSMutableArray<NSString *> *found = [NSMutableArray array];
+    usleep(200000); // most answer within this; then one more look at the slow ones
+    for (int look = 0; look < 2; look++) {
+        if (poll(waiting, (nfds_t)count, look ? 1000 : 0) <= 0) continue;
+        for (int i = 0; i < count; i++) {
+            if (waiting[i].fd < 0 || !waiting[i].revents) continue;
+            int problem = 0;
+            socklen_t size = sizeof problem;
+            if (getsockopt(waiting[i].fd, SOL_SOCKET, SO_ERROR, &problem, &size) == 0 && !problem && (waiting[i].revents & POLLOUT) && !(waiting[i].revents & (POLLERR | POLLHUP))) {
+                struct in_addr a = {.s_addr = htonl(places[i])};
+                char text[INET_ADDRSTRLEN];
+                if (inet_ntop(AF_INET, &a, text, sizeof text)) [found addObject:@(text)];
+            }
+            close(waiting[i].fd);
+            waiting[i].fd = -1;
+        }
+    }
+    for (int i = 0; i < count; i++) if (waiting[i].fd >= 0) close(waiting[i].fd);
+    return found;
+}
+
+- (void)lookOnHotspot:(int)run {
+    if (run != _run) return;
+    uint32_t places[13];
+    int count = 0;
+    struct ifaddrs *list = NULL;
+    if (!_inRoom && getifaddrs(&list) == 0) {
+        for (struct ifaddrs *i = list; i && !count; i = i->ifa_next) {
+            if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP)) continue;
+            count = RSHotspotPeers(ntohl(((const struct sockaddr_in *)(const void *)i->ifa_addr)->sin_addr.s_addr), places);
+        }
+        freeifaddrs(list);
+    }
+    __weak RSRoomFinder *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weakSelf lookOnHotspot:run]; });
+    if (!count) {
+        if (_hotspot.count && !_inRoom) { _hotspot = @[]; [self settle]; }
+        return;
+    }
+    NSData *copy = [NSData dataWithBytes:places length:sizeof(uint32_t) * (size_t)count];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSArray<NSString *> *hosts = whoAnswers(copy.bytes, count, 8443);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RSRoomFinder *me = weakSelf;
+            if (!me || run != me->_run) return;
+            if ([hosts isEqualToArray:[me->_hotspot valueForKey:@"host"]]) return;
+            RSLog("On the hotspot: %d", (int)hosts.count);
+            NSMutableArray<RSRoom *> *rooms = [NSMutableArray array];
+            for (NSString *host in hosts) [rooms addObject:[RSRoom hotspotWithHost:host port:8443 phone:[host isEqualToString:@"172.20.10.1"]]];
+            me->_hotspot = rooms;
+            [me settle];
+        });
     });
 }
 
@@ -142,7 +219,7 @@ static NSString *nameOf(nw_browse_result_t result) {
 
 /// Shows what was found. An empty result right after a restart says nothing yet.
 - (void)settle {
-    if (!_settled && _found.count == 0 && _rooms.count > 0) {
+    if (!_settled && _found.count == 0 && _hotspot.count == 0 && _rooms.count > 0) {
         _settled = YES;
         __weak RSRoomFinder *weakSelf = self;
         int run = _run;
@@ -155,6 +232,7 @@ static NSString *nameOf(nw_browse_result_t result) {
     _settled = YES;
     NSMutableArray<RSRoom *> *others = [NSMutableArray array];
     for (RSRoom *room in _found.allValues) if (![RSHost.shared isOwnRoom:room.name fingerprint:room.fingerprint]) [others addObject:room];
+    if (others.count == 0) [others addObjectsFromArray:_hotspot]; // an announced room has a name, and may be the same one
     _rooms = [others sortedArrayUsingComparator:^NSComparisonResult(RSRoom *a, RSRoom *b) {
         BOOL lastA = [RSTrustStore isLastRoom:a], lastB = [RSTrustStore isLastRoom:b];
         if (lastA != lastB) return lastA ? NSOrderedAscending : NSOrderedDescending;

@@ -53,7 +53,7 @@ function main() {
       try {
         const opened = await start({
           port: p, httpPort: null, dataDir: arg.data, musicDir: arg.music, movieTools: null, openssl: false, makeBuiltins: builtins,
-          host: { platform: 'phone' }, live: { appSupported: false, log: diary(path.join(arg.data, 'diag.log')) },
+          host: { platform: 'phone' }, name: arg.name || 'iPhone', live: { appSupported: false, log: diary(path.join(arg.data, 'diag.log')) },
           roomOptions: { onePerMachine: process.env.ALLOW_SAME_MACHINE !== '1' }, onAddress: () => app && running(),
         });
         app = opened;
