@@ -4,8 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0e1b20">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RoomSync">
+<meta name="format-detection" content="telephone=no">
 <title>RoomSync</title>
-<script>/* before first paint */(function(){var t;try{t=localStorage.getItem('roomsync.theme')}catch(e){}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;document.querySelector('meta[name=theme-color]').content=t==='dark'?'#0e1b20':'#dce7e6'})()</script>
+<script>/* before first paint */(function(){var t;try{t=localStorage.getItem('roomsync.theme')}catch(e){}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var d=document.documentElement.dataset,u=navigator.userAgent;d.theme=t;document.querySelector('meta[name=theme-color]').content=t==='dark'?'#0e1b20':'#dce7e6';if(window.roomsyncApp||/RoomSyncApp\//.test(u))d.app='true';d.kind=d.app||/iPhone|iPod|Android.*Mobile/.test(u)||(matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<=500)?'phone':/iPad|Android/.test(u)||(/Mac/.test(u)&&navigator.maxTouchPoints>1)?'tablet':'laptop'})()</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e1b20'/%3E%3Cg fill='none' stroke='%23f6b04a' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M11 9.5a9 9 0 0 1 0 13M16 6a14 14 0 0 1 0 20'/%3E%3C/g%3E%3Ccircle cx='8' cy='16' r='2.8' fill='%23f6b04a'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="map.css">
@@ -34,6 +39,12 @@
   <symbol id="i-devices" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="2"/><path d="M3 19h18"/></symbol>
   <symbol id="i-room" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="12" cy="13" r="2.5"/></symbol>
   <symbol id="i-ear" viewBox="0 0 24 24"><path d="M7 10a5.5 5.5 0 1 1 11 0c0 3.5-3.5 4.5-3.5 7.5a3 3 0 0 1-5.5 1.5M10 10.5a2.5 2.5 0 1 1 4 2"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14.5" r="3"/><path d="M12 7.500v.01"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24"><rect x="7" y="2.500" width="10" height="19" rx="3"/><circle cx="12" cy="8.500" r="2.200"/><path d="M12 14v.01M12 17.500v.01"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+  <symbol id="i-orbit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.500"/><path d="M19.200 7.500A8.500 8.500 0 1 1 15 4"/><circle cx="17.600" cy="5.200" r="1.300" fill="currentColor"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M10 5H6.500A2.500 2.500 0 0 0 4 7.500v9A2.500 2.500 0 0 0 6.500 19H10M15 8l4 4-4 4M19 12H9"/></symbol>
 </svg>
 
 <main id="join" class="join">
@@ -41,11 +52,17 @@
   <form id="joinForm" class="join-form">
     <h1 class="wordmark"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>RoomSync</h1>
     <p class="join-lead">Every laptop in the room, playing as one.</p>
-    <label for="joinName">Name this device</label>
-    <input id="joinName" maxlength="40" autocomplete="off" spellcheck="false" required>
-    <label class="join-listen"><input id="joinListen" type="checkbox"><span>This device only listens<small>For a phone that you put where you sit. It plays no music and tunes the room to that place.</small></span></label>
+    <div class="join-name"><label for="joinName">Name this device</label>
+    <input id="joinName" maxlength="40" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" required></div>
+    <fieldset class="roles" id="joinRoles">
+      <legend>What should this device do?</legend>
+      <label class="role"><input type="radio" name="role" value="speaker" checked><span class="role-in"><span class="role-icon"><svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg></span><b>Speaker</b><small>Plays the music</small><svg class="i role-tick" aria-hidden="true"><use href="#i-check"/></svg></span></label>
+      <label class="role"><input type="radio" name="role" value="listener"><span class="role-in"><span class="role-icon"><svg class="i" aria-hidden="true"><use href="#i-ear"/></svg></span><b>Listening spot</b><small>Silent, tunes the room to where it lies</small><svg class="i role-tick" aria-hidden="true"><use href="#i-check"/></svg></span></label>
+      <label class="role"><input type="radio" name="role" value="remote"><span class="role-in"><span class="role-icon"><svg class="i" aria-hidden="true"><use href="#i-remote"/></svg></span><b>Remote control</b><small>Only controls, no sound</small><svg class="i role-tick" aria-hidden="true"><use href="#i-check"/></svg></span></label>
+    </fieldset>
+    <script>/* before app.js, which joins by itself inside the app */(function(){var d=document.documentElement.dataset,r;try{r=localStorage.getItem('roomsync.role')}catch(e){}if(!/^(speaker|listener|remote)$/.test(r))r=d.kind==='phone'?'remote':'speaker';document.querySelector('#joinRoles input[value='+r+']').checked=true;document.querySelector('#joinRoles legend').textContent='What should this '+d.kind+' do?';document.querySelector('label[for=joinName]').textContent='Name this '+d.kind})()</script>
     <button id="joinBtn" class="btn-spot btn-join" type="submit">Join the room</button>
-    <p class="fine">Turn your volume up first. Sound starts only after you join.</p>
+    <p class="fine join-hint"><span data-for="speaker">Turn your volume up first. The microphone is only used to tune the room.</span><span data-for="listener">Put it where you sit, then tune the room from here. That needs the microphone.</span><span data-for="remote">You can change this at any time.</span></p>
     <p id="joinError" class="error" role="alert" hidden></p>
   </form>
 </main>
@@ -54,6 +71,19 @@
   <header class="top">
     <div class="top-left">
       <h1 class="wordmark"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>RoomSync</h1>
+      <div class="pop-wrap role-wrap">
+        <button id="roleBtn" type="button" class="btn btn-text role-btn" data-pop="rolePop"><svg class="i" aria-hidden="true"><use id="roleIcon" href="#i-speaker"/></svg><span class="role-pre" id="rolePre">This device is:</span> <span id="roleNow">Speaker</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div id="rolePop" class="pop role-pop" role="dialog" aria-labelledby="rolePopH" hidden>
+          <h2 id="rolePopH">What should this device do?</h2>
+          <fieldset class="roles roles-list">
+            <legend class="sr">What should this device do?</legend>
+            <label class="role"><input type="radio" name="myRole" value="speaker" checked><span class="role-in"><span class="role-icon"><svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg></span><b>Speaker</b><small>Plays the music</small><svg class="i role-tick" aria-hidden="true"><use href="#i-check"/></svg></span></label>
+            <label class="role"><input type="radio" name="myRole" value="listener"><span class="role-in"><span class="role-icon"><svg class="i" aria-hidden="true"><use href="#i-ear"/></svg></span><b>Listening spot</b><small>Silent, tunes the room to where it lies</small><svg class="i role-tick" aria-hidden="true"><use href="#i-check"/></svg></span></label>
+            <label class="role"><input type="radio" name="myRole" value="remote"><span class="role-in"><span class="role-icon"><svg class="i" aria-hidden="true"><use href="#i-remote"/></svg></span><b>Remote control</b><small>Only controls, no sound</small><svg class="i role-tick" aria-hidden="true"><use href="#i-check"/></svg></span></label>
+          </fieldset>
+          <label id="myExtRow" class="switch"><span>Bluetooth speaker or TV<small>The sound comes out of that, not out of this device</small></span><input id="myExt" type="checkbox" role="switch"></label>
+        </div>
+      </div>
       <p id="conn" class="conn" role="status" hidden></p>
     </div>
     <fieldset class="seg seg-big" id="scenes">
@@ -62,6 +92,7 @@
       <label><input type="radio" name="scene" value="movie"><span><svg class="i" aria-hidden="true"><use href="#i-movie"/></svg>Movie</span></label>
     </fieldset>
     <div class="top-right">
+      <button id="dimBtn" type="button" class="btn dim-btn"><svg class="i" aria-hidden="true"><use href="#i-dark"/></svg>Dim screen</button>
       <div class="pop-wrap">
         <button id="inviteBtn" type="button" class="btn btn-invite" data-pop="invite" aria-label="Add device"><svg class="i" aria-hidden="true"><use href="#i-add"/></svg><span>Add device</span></button>
         <div id="invite" class="pop pop-right invite" role="dialog" aria-labelledby="inviteLabel" hidden>
@@ -69,7 +100,10 @@
           <p>Use the same Wi-Fi. Scan the code, or type the address in a browser.</p>
           <div class="qr"><canvas id="qr" role="img" aria-label="QR code for the RoomSync address" hidden></canvas></div>
           <ul id="urls" aria-labelledby="inviteLabel"></ul>
-          <div class="tip"><strong>The browser will show a warning.</strong> That is expected: RoomSync makes its own certificate. Choose Advanced, then Proceed. In Safari, choose Show Details, then visit this website.</div>
+          <button id="shareBtn" type="button" class="btn" hidden>Send the address</button>
+          <div class="tip tip-cert"><strong>The browser will show a warning.</strong> That is expected: RoomSync makes its own certificate. Choose Advanced, then Proceed. In Safari, choose Show Details, then visit this website.</div>
+          <p class="tip tip-app">On iPhone the RoomSync app finds this room by itself.</p>
+          <button id="leaveBtn" type="button" class="btn app-only"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg>Change room</button>
         </div>
       </div>
       <div class="pop-wrap">
@@ -91,18 +125,20 @@
 
   <section id="ear" class="ear" aria-labelledby="earH" hidden>
     <div class="ear-rings" aria-hidden="true"><i></i><i></i><i></i><svg class="i"><use href="#i-ear"/></svg></div>
-    <h2 id="earH">This device is the listening spot</h2>
+    <h2 id="earH">Ready to listen</h2>
     <p class="ear-lead">Put it where your head will be, with the microphone uncovered. It plays no music.</p>
     <div class="ear-result"><p id="earHead" class="headline" hidden></p><p id="earNow" role="status"></p></div>
     <div class="ear-btns">
       <button id="earMic" type="button" class="btn-spot">Allow microphone</button>
       <button id="earTune" type="button" class="btn-spot">Tune the room to this spot</button>
       <button id="earCheck" type="button" class="btn">Check again</button>
-      <button id="earStop" type="button" class="btn">Play music here instead</button>
+      <button id="earStop" type="button" class="btn">Play music here</button>
     </div>
-    <ul id="earList" class="ear-list" aria-label="When each device arrives here"></ul>
     <p id="earHint" class="fine"></p>
+    <details id="earMore" class="fold"><summary>When each device arrives here</summary><ul id="earList" class="ear-list" aria-label="When each device arrives here"></ul></details>
   </section>
+
+  <div id="dim" class="dim" hidden><p id="dimText"></p><p>Tap to wake</p></div>
 
   <section id="guide" class="starter" aria-label="Getting started" hidden>
     <ol>
@@ -115,11 +151,21 @@
   </section>
 
   <section class="library" aria-label="What plays">
+    <div id="stage" class="stage">
+      <div class="art" aria-hidden="true"><canvas id="cover" class="cover" width="560" height="560"></canvas><span id="poster" class="poster" hidden></span></div>
+      <div id="acts" class="acts">
+        <button type="button" class="act" data-pop="volPop"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg>Volumes</button>
+        <button id="act8d" type="button" class="act" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-orbit"/></svg>8D sound</button>
+        <button id="actMore" type="button" class="act"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg>Options</button>
+      </div>
+    </div>
     <div class="lib-body" id="partyPanel">
-      <canvas id="cover" class="cover" width="560" height="560" aria-hidden="true"></canvas>
       <h2 id="libH" class="sr">Spotify</h2>
       <div id="spOff" class="stack">
-        <button id="spStart" type="button" class="btn-spot">Play my Spotify here</button>
+        <button id="spStart" type="button" class="btn-spot">Play my Spotify</button>
+        <button id="spPhone" type="button" class="btn-spot" hidden>Play music from this iPhone</button>
+        <p id="spPhoneHint" class="fine" hidden>Spotify or another app on this iPhone. Tap Start Broadcast, then press play in that app. Keep this iPhone’s own volume at zero: the other devices play the music.</p>
+        <button id="spAdd" type="button" class="btn-spot" hidden>Add music from this iPhone</button>
         <p id="spHint" class="fine"></p>
       </div>
       <div id="spOn" class="sp-on" hidden>
@@ -159,7 +205,7 @@
           <summary>Your own files</summary>
           <div class="fold-body">
             <ul id="tracks" class="tracks"></ul>
-            <p id="noTracks" class="fine" hidden>No music yet. Add files, or drop them anywhere on this page.</p>
+            <p id="noTracks" class="fine" hidden>No music yet. Add files<span class="laptop-only">, or drop them anywhere on this page</span>.</p>
             <ul id="uploads" class="uploads" aria-live="polite"></ul>
             <button id="addBtn" type="button" class="btn">Add files</button>
             <input id="fileInput" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aiff,.aif">
@@ -173,6 +219,7 @@
         <h2 id="mvTitle"></h2>
         <button id="mvOpen" type="button" class="btn-spot">Open movie window</button>
         <p id="mvScreen" class="fine"></p>
+        <p class="fine phone-only mv-where">To see the picture, open RoomSync on the laptop with the monitor and press “Open movie window” there.</p>
       </div>
       <p id="mvLive" class="error" role="alert" hidden></p>
       <details id="mvOptions" class="fold fold-solo">
@@ -208,9 +255,10 @@
         </ol>
         <p class="fine">“brew” not found? Install it first from <a href="https://brew.sh" target="_blank" rel="noopener">brew.sh</a>.</p>
       </div>
+      <p id="mvPhone" class="fine" hidden>An iPhone host cannot play movie files. Start RoomSync on a Mac for those. A website with video works here: share its Chrome tab from a laptop.</p>
       <div id="mvFiles">
         <ul id="mvList" class="movies"></ul>
-        <p id="mvNone" class="fine">No movies yet. Add one, or drop a video file anywhere on this page.</p>
+        <p id="mvNone" class="fine">No movies yet. Add one<span class="laptop-only">, or drop a video file anywhere on this page</span>.</p>
         <ul id="mvUploads" class="uploads"></ul>
         <p id="mvMsg" class="error" role="alert" hidden></p>
         <div class="mv-add">
@@ -261,6 +309,10 @@
             <span class="ramp-nums" aria-hidden="true"><i>0</i><i>10</i><i>20</i><i>30 ms</i></span>
           </div>
           <div class="why">
+            <h3>One spot, whole room or off?</h3>
+            <p><strong>One spot</strong>: every device reaches the listening spot at the same moment. Perfect there, less so further away.</p>
+            <p><strong>Whole room</strong>: no best place, but the worst place is as good as it can be. For a party where people walk around.</p>
+            <p><strong>Off</strong>: distances are ignored. All devices play at the same instant, so the nearest one is heard first.</p>
             <h3>Why can’t it be zero everywhere?</h3>
             <p>Sound needs 2.9 ms for every metre.</p>
             <p id="whyPair"></p>
@@ -311,10 +363,22 @@
       <button id="calToggle" type="button" class="btn btn-main" aria-expanded="false" aria-controls="calBody">Set up</button>
       <div id="calBody" hidden>
         <div id="calSetup" class="stack">
+          <div id="near" class="stack" hidden>
+            <ol class="steps">
+              <li>Take one phone or laptop as the microphone.</li>
+              <li>Hold it right next to a speaker and press Measure on it.</li>
+              <li>Walk to the next one. The music waits until you press Done.</li>
+            </ol>
+            <ul id="nearList" class="near-list"></ul>
+            <p id="nearSay" class="fine" role="status"></p>
+            <button id="nearDone" type="button" class="btn btn-main" hidden>Done</button>
+            <p class="fine">On the map, put each device where its speaker stands. A speaker that was connected again must be measured again, together with one other.</p>
+            <p class="fine">Quicker for one spot: put a phone where you sit and set it to “Listening spot”. It measures all speakers at once.</p>
+          </div>
           <ol class="steps">
             <li>Make the room quiet.</li>
             <li>Set each device to about 60% volume.</li>
-            <li>Allow the microphone on every device.</li>
+            <li>Every device below needs its microphone. It asks for that when it joins.</li>
           </ol>
           <ul id="micList" class="mics"></ul>
           <button id="micBtn" type="button" class="btn">Allow microphone here</button>
@@ -334,7 +398,7 @@
           <p id="calLast" class="fine"></p>
           <ul id="spotList" class="ear-list" aria-label="Arrival at the listening spot"></ul>
           <label class="switch"><span>Match loudness<small>No device drowns out another</small></span><input id="matchLevels" type="checkbox" role="switch" checked></label>
-          <p class="fine">Bluetooth speakers or headphones add their own delay. Tune again after you connect them.</p>
+          <p class="fine">Does a device play through a Bluetooth speaker or a TV? Turn on “Bluetooth speaker or TV” for it, then tune again.</p>
           <details id="echoes" class="echoes" hidden>
             <summary id="echoSum">Room echoes</summary>
             <p class="fine">These are reflections from your walls. They were kept out of the measurement. Delays can’t remove them.</p>
@@ -360,8 +424,16 @@
       <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position" disabled>
       <span id="tDur">–:––</span>
     </div>
+    <label class="own"><span>This phone plays</span><input id="ownVol" type="range" min="0" max="100" step="1" value="100" aria-label="Volume of this device"><output id="ownOut" for="ownVol"></output></label>
     <button id="muteBtn" type="button" class="btn-icon mute" aria-pressed="false" aria-label="Mute this device" title="Mute this device"><svg class="i on" aria-hidden="true"><use href="#i-sound"/></svg><svg class="i off" aria-hidden="true"><use href="#i-muted"/></svg><span class="on">Mute this device</span><span class="off">This device is muted</span></button>
   </footer>
+
+  <div id="volPop" class="pop vol-pop" role="dialog" aria-labelledby="volH" hidden>
+    <h2 id="volH">Volumes</h2>
+    <ul id="volList" class="vol-list"></ul>
+    <p id="volNone" class="fine" hidden>No device plays yet. Join on a laptop and choose Speaker.</p>
+  </div>
+  <div id="scrim" class="scrim" hidden></div>
 
   <nav class="tabs" id="tabs" aria-label="Sections">
     <button type="button" data-tab="play" aria-current="true"><svg class="i" aria-hidden="true"><use href="#i-party"/></svg>What plays</button>

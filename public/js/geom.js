@@ -47,6 +47,17 @@ export function computeDelays(devices, room) {
   return shifted(devices, devices.map((d) => g[d.id] + num(d.trim)));
 }
 
+/**
+ * How long (ms) all sound together is behind its plan, because the others wait for a Bluetooth speaker or a TV.
+ * The picture of a movie has to wait just as long. A device's own speaker is taken to be on time.
+ */
+export function commonLate(devices) {
+  if (!devices.some((d) => d.ext)) return 0;
+  const low = Math.min(...devices.map((d) => num(d.trim))), own = devices.filter((d) => !d.ext);
+  const v = (own.length ? own : devices).map((d) => num(d.trim) - low + (d.ext ? num(d.late) : 0)).sort((a, b) => a - b);
+  return Math.max(0, v[v.length >> 1]);
+}
+
 /** Gap in ms between the first and the last direct wavefront at a point. */
 export function arrivalSpread(devices, delays, point) {
   let lo = Infinity, hi = -Infinity;

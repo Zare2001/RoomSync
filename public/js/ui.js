@@ -7,15 +7,21 @@ const store = {
 };
 const watch = (node, cb, opts = { childList: true, characterData: true, subtree: true }) => { new MutationObserver(cb).observe(node, opts); cb(); };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const phone = matchMedia('(max-width:760px),(max-height:500px) and (pointer:coarse)'); // the same as in app.css
+const put = (n, s) => { if (n.textContent !== s) n.textContent = s; };
+const kind = root.dataset.kind || 'laptop'; // phone | tablet | laptop, set in index.html
+/** A tap you can feel; app.js hands it to the iPhone app. */
+const haptic = (detail = 'light') => dispatchEvent(new CustomEvent('roomsync:haptic', { detail }));
 
 /* ---------- theme ---------- */
 const night = matchMedia('(prefers-color-scheme: dark)');
 let choice = store.get('roomsync.theme');
 if (choice !== 'light' && choice !== 'dark') choice = 'auto';
+const paintBar = () => { document.querySelector('meta[name=theme-color]').content = $('dim').hidden ? getComputedStyle(root).getPropertyValue('--bg').trim() : '#000000'; };
 function applyTheme() {
   const theme = choice === 'auto' ? (night.matches ? 'dark' : 'light') : choice, changed = root.dataset.theme !== theme;
   root.dataset.theme = theme;
-  document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--bg').trim();
+  paintBar();
   $('themeIcon').setAttribute('href', '#i-' + choice);
   $('themeBtn').setAttribute('aria-label', `Colour theme: ${choice}`);
   for (const r of document.querySelectorAll('input[name=theme]')) r.checked = r.value === choice;
@@ -31,27 +37,108 @@ let openPop = null; // {pop, btn}
 function closePop(focus = false) {
   if (!openPop) return;
   const { pop, btn } = openPop; openPop = null;
-  pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
+  pop.hidden = $('scrim').hidden = true; btn.setAttribute('aria-expanded', 'false');
   if (focus) btn.focus();
 }
 function showPop(btn) {
   const pop = $(btn.dataset.pop), same = openPop?.pop === pop;
   closePop(); if (same) return;
-  pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); openPop = { pop, btn };
+  pop.hidden = $('scrim').hidden = false; pop.scrollTop = 0; btn.setAttribute('aria-expanded', 'true'); openPop = { pop, btn };
 }
 for (const b of document.querySelectorAll('[data-pop]')) { b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', b.dataset.pop); b.addEventListener('click', () => showPop(b)); }
 for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', e => { e.stopPropagation(); $(b.dataset.open).focus(); showPop($(b.dataset.open)); });
-addEventListener('pointerdown', e => { if (openPop && !openPop.pop.contains(e.target) && !openPop.btn.contains(e.target)) closePop(); }, true);
-addEventListener('focusin', e => { if (openPop && !openPop.pop.contains(e.target) && !openPop.btn.contains(e.target)) closePop(); });
+$('scrim').onclick = () => closePop(); // on phones; it also keeps the tap from reaching what lies below
+addEventListener('pointerdown', e => { if (openPop && e.target !== $('scrim') && !openPop.pop.contains(e.target) && !openPop.btn.contains(e.target)) closePop(); }, true);
+addEventListener('focusin', e => { if (openPop && e.target !== $('scrim') && !openPop.pop.contains(e.target) && !openPop.btn.contains(e.target)) closePop(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && openPop) { e.preventDefault(); closePop(true); } });
+
+// The keyboard of a phone lies over the page: sheets and the join form move above it.
+const seen = window.visualViewport;
+seen?.addEventListener('resize', () => root.style.setProperty('--kb', (phone.matches && seen.scale === 1 ? Math.max(0, Math.round(innerHeight - seen.height)) : 0) + 'px'));
+$('joinName').addEventListener('focus', () => { if (kind === 'phone') setTimeout(() => $('joinName').scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); });
+$('joinName').addEventListener('keydown', e => { if (e.key === 'Enter' && kind === 'phone') { e.preventDefault(); $('joinName').blur(); } }); // "Done" closes the keyboard, it does not join
+
+/* ---------- what this device is ---------- */
+const ROLES = { speaker: ['speaker', 'Speaker'], listener: ['ear', 'Listening spot'], remote: ['remote', 'Remote'] };
+put($('rolePre'), `This ${kind} is:`); put($('rolePopH'), `What should this ${kind} do?`);
+const myRole = () => ROLES[root.dataset.role] ? root.dataset.role : 'speaker';
+function renderRole() {
+  const [icon, text] = ROLES[myRole()];
+  $('roleIcon').setAttribute('href', '#i-' + icon); put($('roleNow'), text);
+  for (const r of document.querySelectorAll('input[name=myRole]')) r.checked = r.value === myRole();
+}
+watch(root, renderRole, { attributes: true, attributeFilter: ['data-role'] });
+$('rolePop').addEventListener('change', e => e.target.name === 'myRole' && setTimeout(() => closePop(true), 220)); // long enough to see the choice light up
+$('rolePop').addEventListener('click', e => { if (e.target.name === 'myRole' && e.target.value === myRole()) setTimeout(() => closePop(true), 120); });
+
+/* ---------- haptics ---------- */
+document.addEventListener('change', e => { if (e.isTrusted && e.target.matches('input[type=radio],input[type=checkbox]')) haptic(); });
 
 /* ---------- phone tabs ---------- */
 function showTab(tab) {
   $('app').dataset.tab = tab;
   for (const b of $('tabs').children) if (b.dataset.tab === tab) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
-  scrollTo(0, 0);
+  scrollTo(0, 0); place();
 }
-$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if ($('app').dataset.tab === b.dataset.tab) document.querySelector('.library').scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); showTab(b.dataset.tab); });
+
+/* ---------- now playing on a phone: the player bar grows into the page ---------- */
+const player = document.querySelector('.player');
+let nowOn = false; // something is open that the big player can show
+function place() {
+  const big = phone.matches && nowOn && $('app').dataset.tab === 'play', app = $('app');
+  if (player.classList.contains('big') === big && app.dataset.big) return;
+  app.dataset.big = big; player.classList.toggle('big', big); $('stage').classList.toggle('big', big);
+  if (big) $('acts').before(player); else $('volPop').before(player);
+  sizeCover();
+}
+phone.addEventListener('change', place);
+player.addEventListener('click', e => { if (phone.matches && !player.classList.contains('big') && e.target.closest('.now-line')) showTab('play'); });
+$('act8d').onclick = () => { $('fx8d').click(); haptic(); };
+$('actMore').onclick = () => {
+  if ($('app').dataset.scene === 'movie') $('mvOptions').open = true;
+  (($('app').dataset.scene === 'movie') ? $('moviePanel') : $('partyPanel')).scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
+};
+/** The poster of the open movie, taken from its card. */
+function renderPoster(movie) {
+  const art = movie && $('mvList').querySelector('.mv[aria-current=true] .mv-art svg'), key = art ? movie.id + art.childElementCount : '';
+  $('poster').hidden = !art; cover.hidden = !!art;
+  if ($('poster').dataset.key === key) return;
+  $('poster').dataset.key = key; $('poster').replaceChildren(...(art ? [art.cloneNode(true)] : []));
+}
+
+/* ---------- volumes: they move the sliders of the device list, which app.js owns ---------- */
+let devices = [], me = '';
+const sliderOf = id => $('more-' + id)?.closest('.dev')?.querySelector('.vol');
+function setVolume(id, v, held) { const s = sliderOf(id); if (!s) return; s.value = v; s.dispatchEvent(new Event(held ? 'input' : 'change')); }
+const bind = (input, out, id) => {
+  input.oninput = () => { input.dataset.held = 1; put(out, input.value + '%'); setVolume(id(), input.value, true); };
+  input.onchange = () => { delete input.dataset.held; setVolume(id(), input.value, true); setVolume(id(), input.value, false); };
+};
+const showVolume = (input, out, d) => { const v = Math.round((d.volume ?? 1) * 100); if (input.dataset.held) return; if (+input.value !== v) input.value = v; put(out, v + '%'); };
+bind($('ownVol'), $('ownOut'), () => me);
+const rows = new Map();
+function renderVolumes() {
+  const list = devices.filter(d => d.online && !d.listener && d.role !== 'remote' && d.role !== 'listener');
+  for (const [id, r] of rows) if (!list.some(d => d.id === id)) { r.li.remove(); rows.delete(id); }
+  for (const d of list) {
+    let r = rows.get(d.id);
+    if (!r) {
+      const li = document.createElement('li'), name = document.createElement('span'), out = document.createElement('output'), input = document.createElement('input');
+      Object.assign(input, { type: 'range', min: 0, max: 100, step: 1 }); li.append(name, out, input);
+      bind(input, out, () => d.id); rows.set(d.id, r = { li, name, out, input }); $('volList').append(li);
+    }
+    put(r.name, d.id === me ? `${d.name} (this ${kind})` : d.name); r.input.setAttribute('aria-label', `Volume of ${d.name}`);
+    showVolume(r.input, r.out, d);
+  }
+  $('volNone').hidden = list.length > 0;
+  const own = devices.find(d => d.id === me); if (own) showVolume($('ownVol'), $('ownOut'), own);
+}
+
+/* ---------- listening spot: dark until a tap ---------- */
+function dim(on) { $('dim').hidden = !on; put($('dimText'), $('earHead').hidden ? $('earH').textContent : $('earHead').textContent); paintBar(); }
+$('dimBtn').onclick = () => dim(true);
+$('dim').onclick = () => dim(false);
 
 /* ---------- first steps ---------- */
 const STEPS = ['add', 'place', 'tune', 'play'];
@@ -86,35 +173,44 @@ const moved = (d, room) => !SPOTS.some(([x, y]) => Math.abs(d.x - x * room.w) < 
 /* ---------- state ---------- */
 const TUNE_LEAD = $('calHead').textContent;
 let resultKey = null;
-const put = (n, s) => { if (n.textContent !== s) n.textContent = s; };
 function onState(s) {
   if (!s) return;
+  devices = s.devices || []; me = s.myId; renderVolumes();
+  const film = s.movie && (s.room?.scene === 'movie' || s.movie.playing || s.movie.loading) ? s.movie : null;
+  nowOn = !!film || s.room?.scene !== 'movie' && (!!s.live?.active && s.live.source !== 'movie' || !!s.transport?.trackId && s.transport.state !== 'stopped');
+  renderPoster(film); place();
+  $('app').dataset.screen = s.movie?.screen ? 'open' : 'none';
+  $('act8d').setAttribute('aria-pressed', s.room?.effect === '8d');
+  if (!$('dim').hidden) { if ($('ear').hidden) dim(false); else put($('dimText'), $('earHead').hidden ? $('earH').textContent : $('earHead').textContent); }
   const running = !!s.calib?.running, last = s.calib?.last;
   root.dataset.tuning = running;
   if ((s.devices || []).filter(d => d.online).length > 1) tick('add');
   if (s.room && (s.devices || []).filter(d => moved(d, s.room)).length > 1) tick('place');
   if (last?.ok) { tick('tune'); tick('place'); } // tuning also finds the places
   if (root.dataset.playing === 'true') tick('play');
-  const head = running ? 'Listening. Keep the room quiet.' : last ? (last.ok ? 'The room is in tune.' : 'Tuning did not work.') : '';
+  const near = !running && $('calBody').dataset.near === 'true';
+  const head = near ? 'Some sound comes out of another speaker. Measure each speaker up close.' : running ? 'Listening. Keep the room quiet.' : last ? (last.ok ? 'The room is in tune.' : 'Tuning did not work.') : '';
   put($('calHead'), head || TUNE_LEAD);
   $('calHead').dataset.result = running ? 'busy' : last ? (last.ok ? 'ok' : 'bad') : '';
-  $('earHead').hidden = !head; put($('earHead'), head); $('earHead').dataset.result = $('calHead').dataset.result;
-  document.querySelector('.calib').classList.toggle('tuned', !running && !!last?.ok);
+  put($('earHead'), running ? 'Keep quiet' : last ? (last.ok ? 'In tune' : 'Not in tune') : ''); $('earHead').hidden = !head; $('earHead').dataset.result = $('calHead').dataset.result;
+  $('ear').dataset.result = $('calHead').dataset.result;
+  document.querySelector('.calib').classList.toggle('tuned', !running && !near && !!last?.ok);
   labelTune();
   const key = last ? `${last.when}|${last.ok}` : '';
-  if (key !== resultKey) { resultKey = key; if (last && !last.ok) $('calMore').open = true; } // say why it failed
+  if (key !== resultKey) { if (resultKey !== null && last) { haptic(last.ok ? 'success' : 'light'); dim(false); } resultKey = key; if (last && !last.ok) $('calMore').open = true; } // say why it failed
 }
 const labelTune = () => put($('calToggle'), $('calToggle').getAttribute('aria-expanded') === 'true' ? 'Close' : document.querySelector('.calib').classList.contains('tuned') ? 'Tune again' : 'Tune the room');
 watch($('calToggle'), labelTune, { attributes: true, attributeFilter: ['aria-expanded'] });
-watch($('muteBtn'), () => { $('muteBtn').title = $('muteBtn').getAttribute('aria-pressed') === 'true' ? 'This device is muted. Click to hear it again' : 'Mute this device'; }, { attributes: true, attributeFilter: ['aria-pressed'] });
+watch($('muteBtn'), () => { $('muteBtn').title = $('muteBtn').getAttribute('aria-pressed') === 'true' ? 'This device is muted. Click to hear it again' : 'Mute this device'; put(document.querySelector('.own span'), `This ${kind} ${$('muteBtn').getAttribute('aria-pressed') === 'true' ? 'is muted' : 'plays'}`); }, { attributes: true, attributeFilter: ['aria-pressed'] });
 addEventListener('roomsync:state', e => onState(e.detail));
 renderGuide();
 
 /* ---------- cover art: two sources of sound, and the pattern where their rings cross ---------- */
 const INKS = [['#12343b', '#f6b04a', '#e8785a'], ['#3b1f2b', '#f3a27a', '#f7d08a'], ['#1f3a2d', '#cfe0a4', '#f4c95d'], ['#1d3049', '#8fd0d8', '#f6e3b4'], ['#4a2a18', '#f7b267', '#f4e1c1'], ['#0f3d3e', '#e9e3c9', '#ff9d6c']];
 const cover = $('cover'), pen = cover.getContext('2d'), sheet = document.createElement('canvas'), ink = sheet.getContext('2d');
-sheet.width = cover.width; sheet.height = cover.height;
+function sizeCover() { const n = player.classList.contains('big') ? 960 : 560; if (cover.width === n && sheet.width === n) return; cover.width = cover.height = sheet.width = sheet.height = n; if (look) drawCover(); }
 let look = null, phase = 0, lastFrame = 0, frame = 0;
+sizeCover();
 function lookFor(text) {
   let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
   const r = () => { h = Math.imul(h ^ h >>> 15, 2246822519) >>> 0; h = Math.imul(h ^ h >>> 13, 3266489917) >>> 0; return (h ^= h >>> 16) / 2 ** 32 % 1 + (h < 0 ? 1 : 0); };
@@ -143,7 +239,9 @@ function animate(t) {
   frame = requestAnimationFrame(animate);
 }
 const wakeCover = () => { if (!frame && moving()) { lastFrame = performance.now(); frame = requestAnimationFrame(animate); } };
-watch($('spOn'), () => { const s = $('spOn').hidden ? 'RoomSync' : `${$('spTitle').textContent}|${$('spArtist').textContent}`; if (look?.of !== s) { look = { ...lookFor(s), of: s }; drawCover(); } }, { childList: true, characterData: true, subtree: true, attributes: true });
+watch($('spOn'), () => { const s = $('spOn').hidden ? (nowOn && $('nowTitle').textContent) || 'RoomSync' : `${$('spTitle').textContent}|${$('spArtist').textContent}`; if (look?.of !== s) { look = { ...lookFor(s), of: s }; drawCover(); } }, { childList: true, characterData: true, subtree: true, attributes: true });
+// Snapping on the map shows a guide line.
+new MutationObserver(list => { if (list.some(m => m.target.classList?.contains('guide') && m.target.getAttribute('visibility') === 'visible' && m.oldValue !== 'visible')) haptic(); }).observe($('map'), { subtree: true, attributes: true, attributeFilter: ['visibility'], attributeOldValue: true });
 watch(root, wakeCover, { attributes: true, attributeFilter: ['data-playing'] });
 watch($('partyPanel'), wakeCover, { attributes: true, attributeFilter: ['hidden'] });
 document.addEventListener('visibilitychange', wakeCover);

@@ -132,3 +132,7 @@
   .map-glow:is(.chirp,.testing)::after{transform:scale(1.35)}
   .map-room canvas,.map .chip-at{transition:none}
 }
+.map .box{display:none}
+.map .ext .box{display:inline}
+.map .ext .icon>:is(.lid,.shine,.lap,.keys,.pad){display:none}
+.map .cone{fill:none;stroke:var(--e);stroke-width:2.2}

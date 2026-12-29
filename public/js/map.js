@@ -174,6 +174,8 @@ export class RoomMap {
     this.earName = earName;
     this.devices = devices; this.room = room; this.movie = room.scene === 'movie';
     this.root.classList.toggle('movie', this.movie);
+    // Only shown when it does something: the sound is made for it, circles around it, or a phone lies there.
+    this.spotOn = this.movie || room.mode === 'spot' || room.effect === '8d' || !!earName;
     // While the handle is held, the hand is right and the echoed state is late.
     if (!this.turning) this.facing = wrap(+room.facing || 0); this.myId = myId; this.chirpId = chirpId;
     this.online = devices.filter(d => d.online);
@@ -287,6 +289,11 @@ export class RoomMap {
       el('path', { class: 'lap', d: 'M-20 -9H20V14Q20 17 17 17H-17Q-20 17 -20 14Z' }, icon);
       el('path', { class: 'keys', d: 'M-13 -4.500H13M-13 -.5H13M-13 3.500H13' }, icon);
       el('path', { class: 'pad', d: 'M-5.500 8H5.500V13.500H-5.500Z' }, icon);
+      // The same place when the sound comes out of another speaker: that speaker.
+      const s = el('g', { class: 'box' }, icon);
+      el('rect', { class: 'lap', x: -15, y: -20, width: 30, height: 40, rx: 7 }, s);
+      el('circle', { class: 'cone', cx: 0, cy: 6, r: 8.5 }, s);
+      el('circle', { class: 'cone', cx: 0, cy: -10.5, r: 3.5 }, s);
       glow = document.createElement('div'); glow.className = 'map-glow'; this.glows.append(glow);
     }
     const tok = { g, hit, icon, kind, id, bar, stand, beam, edge, ring, glow, chip: this.makeChip('tag'), slot: 0, pos: { x: 0, y: 0 } };
@@ -359,20 +366,22 @@ export class RoomMap {
     };
     for (const d of this.devices) {
       const mine = d.id === this.myId, testing = d.id === this.test?.id, chirp = d.id === this.chirpId, role = d.online ? this.roles[d.id] : null;
-      const second = testing ? this.test.label : !d.online ? 'Offline' : this.movie && role?.label || (mine ? 'This device' : '');
+      const second = testing ? this.test.label : !d.online ? 'Offline' : this.movie && role?.label || (d.ext ? mine ? 'This device’s speaker' : 'Bluetooth or TV' : mine ? 'This device' : '');
       const t = place('device', d.id, d, d.name || 'Laptop', second, testing && !!second), front = !!role?.role.startsWith('front');
       if (dist(d, listen) > .05) t.turn = bearing(d, listen) - 180;
       t.icon.setAttribute('transform', `rotate(${(t.turn || 0).toFixed(1)}) scale(${k})`);
       t.glow.style.transform = `translate(${(t.x - this.ox).toFixed(1)}px,${(t.y - this.oy).toFixed(1)}px)`;
       for (const n of [t.g, t.chip.g, t.glow]) {
         const c = n.classList;
-        c.toggle('mine', mine); c.toggle('off', !d.online); c.toggle('chirp', chirp); c.toggle('testing', testing);
+        c.toggle('mine', mine); c.toggle('ext', !!d.ext); c.toggle('off', !d.online); c.toggle('chirp', chirp); c.toggle('testing', testing);
         c.toggle('front', this.movie && front); c.toggle('behind', this.movie && !!role && !front);
       }
     }
-    const spot = place('listen', '', listen, this.earName || 'Listening spot');
-    spot.g.classList.toggle('ear-on', !!this.earName);
-    spot.icon.setAttribute('transform', `rotate(${this.earName ? 0 : this.facing}) scale(${k})`);
+    if (this.spotOn) {
+      const spot = place('listen', '', listen, this.earName || 'Listening spot');
+      spot.g.classList.toggle('ear-on', !!this.earName);
+      spot.icon.setAttribute('transform', `rotate(${this.earName ? 0 : this.facing}) scale(${k})`);
+    }
     if (this.movie) {
       const c = this.screenPlace(), t = place('screen', '', c, 'Screen'), w = c.wide / 2;
       this.view = c;
@@ -405,7 +414,7 @@ export class RoomMap {
     if (this.turning?.moved) { [x, y] = this.px(listen); text = `${Math.round(this.facing) % 360}°`; }
     else if (t) {
       const m = dist(t.pos, listen); x = t.x; y = t.y;
-      text = t.kind === 'listen' ? `${t.pos.x.toFixed(1)} m from left, ${t.pos.y.toFixed(1)} m from top` : t.kind === 'screen' ? `${m.toFixed(1)} m away` : `${m.toFixed(1)} m away, ${(m / SPEED * 1000).toFixed(1)} ms`;
+      text = t.kind === 'listen' || !this.spotOn ? `${t.pos.x.toFixed(1)} m from left, ${t.pos.y.toFixed(1)} m from top` : t.kind === 'screen' ? `${m.toFixed(1)} m away` : `${m.toFixed(1)} m away, ${(m / SPEED * 1000).toFixed(1)} ms`;
     }
     const c = this.setChip(this.tip, text);
     this.tipBox = null;
@@ -429,7 +438,7 @@ export class RoomMap {
     }
     const [lx, ly] = this.px(this.room.listen), sin = Math.sin(this.facing * RAD), cos = Math.cos(this.facing * RAD);
     const kx = lx + sin * HANDLE_R, ky = ly - cos * HANDLE_R;
-    solid.push([kx - 15, ky - 15, kx + 15, ky + 15, 'grip']);
+    if (this.spotOn) solid.push([kx - 15, ky - 15, kx + 15, ky + 15, 'grip']);
     if (this.tipBox) solid.push(this.tipBox);
     const rank = t => t.id === this.test?.id && t.kind === 'device' ? 0 : t.kind === 'device' ? t.id === this.myId ? 1 : 2 : t.kind === 'listen' ? 3 : 4;
     for (const t of all.sort((a, b) => rank(a) - rank(b))) {
@@ -517,6 +526,7 @@ export class RoomMap {
   drawView() {
     const { listen } = this.room, [x, y] = this.px(listen), f = this.facing, s = this.scale;
     this.arrow.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${f})`);
+    this.arrow.style.display = this.spotOn ? '' : 'none';
     this.gOrbit.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
     const deg = Math.round(f) % 360;
     this.arrow.setAttribute('aria-valuenow', deg);
@@ -558,7 +568,7 @@ export class RoomMap {
   drawLinks() {
     const one = this.dragging || this.hover || this.keyed, ds = this.online.map(d => this.tokens.get('device:' + d.id)), spot = this.tokens.get('listen:');
     const pairs = [], seen = new Set();
-    if (one && (one.kind !== 'device' || ds.includes(one))) for (const t of [spot, ...one.kind === 'screen' ? [] : ds]) { if (t !== one) pairs.push([one, t]); }
+    if (one && (one.kind !== 'device' || ds.includes(one))) for (const t of [spot, ...one.kind === 'screen' ? [] : ds]) { if (t && t !== one) pairs.push([one, t]); }
     else if (this.root.dataset.details === 'true' && !this.movie) ds.forEach((a, i) => ds.slice(i + 1).forEach(b => pairs.push([a, b])));
     const names = one ? pairs.length <= 6 : ds.length <= 4;
     for (const [a, b] of pairs) {

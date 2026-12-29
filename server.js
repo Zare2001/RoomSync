@@ -14,6 +14,8 @@ const { Room } = require('./lib/room');
 const { createHandler } = require('./lib/http');
 const { attachSockets } = require('./lib/sockets');
 const { publicUrls } = require('./lib/net');
+const { Announcer } = require('./lib/announce');
+const { AppLink } = require('./lib/app-link');
 const { AppTap } = require('./lib/tap');
 const { Spotify } = require('./lib/spotify');
 const { MovieLibrary, handleMovieHttp } = require('./lib/movies');
@@ -84,7 +86,8 @@ async function start({
   port = 8443, httpPort = 8080,
   musicDir = path.join(__dirname, 'music'), dataDir = path.join(__dirname, 'data'), publicDir = path.join(__dirname, 'public'),
   moviesDir = path.join(__dirname, 'movies'), movieTools = MovieLibrary.tools(),
-  maxUpload, roomOptions,
+  maxUpload, roomOptions, announcer = null, openssl = true, makeBuiltins = ensureBuiltins, onAddress = () => {},
+  host = { platform: process.platform === 'darwin' ? 'mac' : 'other' },
   live = {
     appSupported: AppTap.supported() && Spotify.supported(),
     makeTap: ({ bundlePrefix } = {}) => new AppTap({ dataDir, bundlePrefix }),
@@ -92,7 +95,7 @@ async function start({
     log: fileLog(path.join(dataDir, 'diag.log')),
   }, loadCalibMath = () => import(pathToFileURL(path.join(publicDir, 'js', 'calib-math.js')).href),
 } = {}) {
-  const { cert, key } = await ensureCert(dataDir);
+  let { cert, key } = await ensureCert(dataDir, { openssl });
   let library;
   let room;
   let server;
@@ -102,6 +105,7 @@ async function start({
 
   async function close() {
     clearInterval(certTimer);
+    announcer?.stop();
     sockets?.close();
     await room?.close();
     library?.close();
@@ -114,7 +118,7 @@ async function start({
   }
 
   try {
-    ensureBuiltins(musicDir);
+    makeBuiltins(musicDir);
     library = new Library(musicDir, { maxUpload, onChange: () => room?.changed() });
     await library.start();
     let movieLibrary = null;
@@ -124,6 +128,7 @@ async function start({
       movieLibrary.openFolder = () => { if (process.platform === 'darwin') spawn('/usr/bin/open', [moviesDir], { stdio: 'ignore' }).on('error', () => {}); };
     }
     room = new Room({
+      host: { ...host, movies: !!movieTools, spotifyApp: !!live.appSupported },
       store: new Store(dataDir), library, loadCalibMath, options: roomOptions, live,
       movies: {
         library: movieLibrary,
@@ -136,15 +141,19 @@ async function start({
     let actualPort = port;
     sockets = attachSockets(server, room, { urls: () => publicUrls(actualPort), version: pageVersion(publicDir) });
     actualPort = await listen(server, port);
+    announcer?.start({ port: actualPort, cert });
 
     // When this laptop joins another network, its new address needs to be in the certificate.
-    certTimer = setInterval(() => {
-      ensureCert(dataDir).then((c) => {
-        if (!c.created) return;
-        server.setSecureContext({ cert: c.cert, key: c.key });
-        console.log(`\n  The network changed. New address: ${publicUrls(actualPort)[0]}\n`);
-      }).catch(() => {});
-    }, 30000);
+    const refreshCert = async () => {
+      const c = await ensureCert(dataDir, { openssl });
+      if (!c.created) return;
+      ({ cert, key } = c);
+      server.setSecureContext({ cert, key });
+      announcer?.start({ port: actualPort, cert });
+      console.log(`\n  The network changed. New address: ${publicUrls(actualPort)[0]}\n`);
+      onAddress();
+    };
+    certTimer = setInterval(() => { refreshCert().catch(() => {}); }, 30000);
     certTimer.unref();
 
     let redirectPort = null;
@@ -159,7 +168,18 @@ async function start({
         console.warn(`  (Port ${httpPort} is not available, so only the https address works: ${e.code})`);
       }
     }
-    return { port: actualPort, httpPort: redirectPort, room, library, close, urls: () => publicUrls(actualPort) };
+    /** iOS takes a port away from an app that was stopped for a while, without a word. */
+    const reopen = async () => {
+      const closed = new Promise((r) => { server.close(r); });
+      sockets.drop();
+      server.closeAllConnections?.();
+      await closed;
+      server.removeAllListeners('error');
+      actualPort = await listen(server, actualPort);
+    };
+    return {
+      port: actualPort, httpPort: redirectPort, room, library, close, reopen, refreshCert, cert: () => cert, urls: () => publicUrls(actualPort),
+    };
   } catch (e) {
     await close();
     throw e;
@@ -178,16 +198,25 @@ function envPort(name, fallback) {
 async function main() {
   const port = envPort('PORT', 8443);
   let app;
+  let stop = () => process.exit(0);
+  const link = AppLink.wanted() ? new AppLink({ onGone: () => stop() }) : null;
   try {
     app = await start({
       port,
       httpPort: envPort('HTTP_PORT', 8080),
+      announcer: Announcer.supported() && !link ? new Announcer() : null, // the Mac app does that itself
+      onAddress: () => { if (app) link?.running(app); },
       roomOptions: { onePerMachine: process.env.ALLOW_SAME_MACHINE !== '1' },
       ...(process.env.MUSIC_DIR && { musicDir: path.resolve(process.env.MUSIC_DIR) }),
       ...(process.env.MOVIES_DIR && { moviesDir: path.resolve(process.env.MOVIES_DIR) }),
       ...(process.env.DATA_DIR && { dataDir: path.resolve(process.env.DATA_DIR) }),
     });
   } catch (e) {
+    if (link) {
+      link.tell({ t: 'error', code: String(e.code || 'start'), message: e.message });
+      setTimeout(() => process.exit(1), 100); // what was said must get out first
+      return;
+    }
     if (e.code === 'EADDRINUSE') {
       console.error(`\n  Port ${port} is already in use. RoomSync is probably already running in another window.`
         + `\n  Close that window, or use another port:  PORT=${port + 1} npm start\n`);
@@ -195,6 +224,26 @@ async function main() {
     process.exit(1);
   }
 
+  if (link) { link.running(app); link.watch(app); } else welcome(app);
+  watchCode(app.room);
+  app.room.onRestart = () => {
+    if (app.room.outdated !== 'button') return;
+    console.log('  Restarting...');
+    setTimeout(() => process.exit(75), 4000).unref();
+    app.close().finally(() => process.exit(75));
+  };
+  let stopping = false;
+  stop = () => {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(0), 3000).unref();
+    app.close().finally(() => process.exit(0));
+  };
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => stop());
+}
+
+/** For people who started it in a Terminal window. */
+function welcome(app) {
   const local = `https://localhost:${app.port}`;
   const urls = app.urls();
   const line = '='.repeat(64);
@@ -209,18 +258,6 @@ async function main() {
   if (process.platform === 'darwin' && process.env.NO_OPEN !== '1') {
     spawn('open', [local], { stdio: 'ignore' }).on('error', () => {});
   }
-  watchCode(app.room);
-  app.room.onRestart = () => {
-    if (app.room.outdated !== 'button') return;
-    console.log('  Restarting...');
-    setTimeout(() => process.exit(75), 4000).unref();
-    app.close().finally(() => process.exit(75));
-  };
-  const stop = () => {
-    setTimeout(() => process.exit(0), 3000).unref();
-    app.close().finally(() => process.exit(0));
-  };
-  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, stop);
 }
 
 if (require.main === module) main();

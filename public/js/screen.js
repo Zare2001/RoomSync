@@ -1,6 +1,7 @@
 // The movie window on the external monitor. The room's sound runs on an exact line; this page bends the picture to it.
 // Everything about the room comes from the page that opened this window (window.opener.roomsync).
 import { DelayedVideo } from './delayed-video.js';
+import { commonLate } from './geom.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -42,6 +43,8 @@ function sharedAt(perf) {
 }
 const send = (m) => { try { rs?.send(m); } catch { /* the message about the opener will show */ } };
 const lipSync = () => state?.room?.lipSync || 0;
+/** ms that the picture is shown later than planned: what people chose, and what slow speakers take. */
+const behind = () => lipSync() + commonLate((state?.devices || []).filter((d) => d.online && (d.role || 'speaker') === 'speaker'));
 
 /* ---------- the picture ---------- */
 const player = {
@@ -60,7 +63,7 @@ function positionAt(perf) {
   if (!m) return null;
   if (!m.playing) return m.position;
   const s = sharedAt(perf);
-  return s === null ? null : m.position + ((s - lipSync() - m.startAt) / 1000) * (m.rate || 1);
+  return s === null ? null : m.position + ((s - behind() - m.startAt) / 1000) * (m.rate || 1);
 }
 const wantAt = (perf) => { const p = positionAt(perf); return p === null ? null : p - offset(); };
 const length = () => (Number.isFinite(video.duration) ? video.duration : Infinity);
@@ -208,7 +211,7 @@ navigator.mediaDevices?.addEventListener('devicechange', () => { if (delayed) se
 /** From a picture's capture to its place in the sound: buffer, plus the sound's way to the server, minus the head start of the sound. */
 function tabDelay() {
   const way = Math.min(100, (rs?.clock?.rtt || 0) / 2);
-  return Math.max(0, (state?.live?.bufferMs || 700) + way + CAPTURE_MS - tabLatency + lipSync());
+  return Math.max(0, (state?.live?.bufferMs || 700) + way + CAPTURE_MS - tabLatency + behind());
 }
 let delayed = null, delayedTrack = null, delayedError = '';
 const tabTrack = () => { try { const t = rs?.videoTrack?.(); return t && t.readyState === 'live' ? t : null; } catch { return null; } };

@@ -1,0 +1,1115 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		113B4864202EDB4B42CA614B = {
+			isa = PBXBuildFile;
+			fileRef = 0058151ADA73189C0679ACAF;
+		};
+		117CCF2A27B00942D2C1DACE = {
+			isa = PBXBuildFile;
+			fileRef = 0FD4978F7A616A75BB6A4CDC;
+		};
+		16E01BA187F38CC299D2AADE = {
+			isa = PBXBuildFile;
+			fileRef = 083A0D4E8C6456915CED129A;
+		};
+		18D02190A82021429CCCCFCC = {
+			isa = PBXBuildFile;
+			fileRef = 4B01CCF2E84A9CA1CDD2A4C3;
+		};
+		1E29E2B7EAF06FC07B3B9B4C = {
+			isa = PBXBuildFile;
+			fileRef = 01F32B5A0A74D54521D25C2C;
+		};
+		2184A2B67AAF9B59A6A4A754 = {
+			isa = PBXBuildFile;
+			fileRef = 850A9416C50AE13B47D08695;
+		};
+		25C3121FADD30B99CDC04AD2 = {
+			isa = PBXBuildFile;
+			fileRef = 54B1D14EAC98D488C8AD06C5;
+		};
+		2BB590EC10FA3759D14CCC02 = {
+			isa = PBXBuildFile;
+			fileRef = C4AF10DAB0D21E5F99A2C8D4;
+		};
+		2C6CB6F0A92E2D95A79A2DD1 = {
+			isa = PBXBuildFile;
+			fileRef = FC518F9B855857CDF6193A3F;
+		};
+		2CCEF6EDFA4A0CBEA7C28FE9 = {
+			isa = PBXBuildFile;
+			fileRef = FBCC7D5272B2B27D8217AE8D;
+		};
+		317C4D60644F7F421739749B = {
+			isa = PBXBuildFile;
+			fileRef = 9EBD8C2C88435BE45E28A1A6;
+		};
+		34708577AF0A0E5411BF4B83 = {
+			isa = PBXBuildFile;
+			fileRef = D6EE639B17E8BD51704E622A;
+		};
+		34A87D5804A6A493DE8A7BDF = {
+			isa = PBXBuildFile;
+			fileRef = 5F8BAA01FD0D004D0BEA37D0;
+		};
+		34DFF7495FB821946B188020 = {
+			isa = PBXBuildFile;
+			fileRef = FDB5423CBA701015D6CAAD38;
+		};
+		38265B22A81552B190D4BE51 = {
+			isa = PBXBuildFile;
+			fileRef = 8470E21A0AB5510A174DCBD8;
+			settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };
+		};
+		3BC25B605D58340603AA98CA = {
+			isa = PBXBuildFile;
+			fileRef = 27B9CC3D9E3B79E97A2F5A40;
+		};
+		3F81E28639D8B929982B794C = {
+			isa = PBXBuildFile;
+			fileRef = 41798F318039B05DDDD24543;
+		};
+		4A30F51E7F1DD816648DC1F5 = {
+			isa = PBXBuildFile;
+			fileRef = 0860CD118CB3A7D8805C14EB;
+		};
+		53C0E7273BCE29048ECA1797 = {
+			isa = PBXBuildFile;
+			fileRef = 24A87F81C36A68EBA2322310;
+		};
+		5568F97E38044F598A250136 = {
+			isa = PBXBuildFile;
+			fileRef = 1E456CD2C3EA060CC79F8C09;
+		};
+		58024BFF8733627D5B63EFAA = {
+			isa = PBXBuildFile;
+			fileRef = 4F5D5F77957F074F438D6CA7;
+		};
+		5F503BB499DF2697B5881C54 = {
+			isa = PBXBuildFile;
+			fileRef = C4AF10DAB0D21E5F99A2C8D4;
+		};
+		66A76B40BF4EBFB8CA8DB2D1 = {
+			isa = PBXBuildFile;
+			fileRef = 21926765AA116752CA029FF9;
+		};
+		6C733A20E8F585CF807CCBDC = {
+			isa = PBXBuildFile;
+			fileRef = E55CA6D8C597D62EF9E5B22C;
+		};
+		73637EB3F13F3D6BF6BD9797 = {
+			isa = PBXBuildFile;
+			fileRef = 2CFA7DE242E5CB20E25E35A0;
+		};
+		7364530F15C04057464A7283 = {
+			isa = PBXBuildFile;
+			fileRef = 3BE8F95B455FD4ECE0E1A60B;
+		};
+		75EF16264B1B13C99C55EEE3 = {
+			isa = PBXBuildFile;
+			fileRef = F16B7C548931099EA735F493;
+		};
+		86831D8D420DF68147366891 = {
+			isa = PBXBuildFile;
+			fileRef = 01C0F4DF1D822B4385D50AED;
+			settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };
+		};
+		8CB858D79FA49155FEDAAF98 = {
+			isa = PBXBuildFile;
+			fileRef = 14A75744228B2590FA4CA7F0;
+		};
+		9CFB5DF4E370AFF6B0D365BD = {
+			isa = PBXBuildFile;
+			fileRef = FDB5423CBA701015D6CAAD38;
+		};
+		A1ABE80DDF51A0D617E58318 = {
+			isa = PBXBuildFile;
+			fileRef = 4F5D5F77957F074F438D6CA7;
+		};
+		A506FD0590BF7179F81B4A7E = {
+			isa = PBXBuildFile;
+			fileRef = 15A3B50BC9C9756D2E233CE2;
+		};
+		A53CC10B132492EAF2AC1CCD = {
+			isa = PBXBuildFile;
+			fileRef = FBCBFF9918C47016DD1AE681;
+		};
+		A6CF0891AD6C6C40C4BDB256 = {
+			isa = PBXBuildFile;
+			fileRef = 31A4CE248BA32121DF33FFAE;
+		};
+		AA284985034F4C1C8B4E3C57 = {
+			isa = PBXBuildFile;
+			fileRef = 296DF5CA725BF3C486349AE1;
+		};
+		B1AEF7768163DE3AE5A66197 = {
+			isa = PBXBuildFile;
+			fileRef = 9AE91C50D9E4BDB9C7D70809;
+		};
+		B590E4067445D27F670BB08B = {
+			isa = PBXBuildFile;
+			fileRef = 4B01CCF2E84A9CA1CDD2A4C3;
+		};
+		B72F2BD3326EE21170AAB252 = {
+			isa = PBXBuildFile;
+			fileRef = 7CA6FC01560758E55AF1647C;
+		};
+		C3F3E6DD6DBA9E59C87B0446 = {
+			isa = PBXBuildFile;
+			fileRef = FA0AFE9A23E75AF333CC1E01;
+		};
+		C82224A38407C8479F734D65 = {
+			isa = PBXBuildFile;
+			fileRef = 296DF5CA725BF3C486349AE1;
+		};
+		C99D2885308B75FF1A51E809 = {
+			isa = PBXBuildFile;
+			fileRef = 083A0D4E8C6456915CED129A;
+		};
+		CAC6452B76DA17EF1262F8C3 = {
+			isa = PBXBuildFile;
+			fileRef = 290D16D5616A64D780CF922D;
+		};
+		CBFBFCF07271F69412F38B18 = {
+			isa = PBXBuildFile;
+			fileRef = B1C593E0A16F3F9EC5E3A76B;
+		};
+		DB79A996C7295A0EBDC89D3B = {
+			isa = PBXBuildFile;
+			fileRef = 01C0F4DF1D822B4385D50AED;
+		};
+		E77B0E126C724FF9B70F7A0C = {
+			isa = PBXBuildFile;
+			fileRef = B80117F0224B085C26149B55;
+		};
+		EFC0C849549927F2E97D0CAC = {
+			isa = PBXBuildFile;
+			fileRef = BCB8F3FBD5E1077584C04C31;
+			settings = {ATTRIBUTES = (Weak, ); };
+		};
+		F9A7403FA7C08B38733AC8D9 = {
+			isa = PBXBuildFile;
+			fileRef = FBCBFF9918C47016DD1AE681;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D848D65174AC56D4F6AA297D = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D2366A4A02D9200F64AF8794;
+			proxyType = 1;
+			remoteGlobalIDString = 50C14E8B4984651CFB7519ED;
+			remoteInfo = RoomSyncBroadcast;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0870D1FA7898319FCA30DFEB = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				38265B22A81552B190D4BE51,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		21DEBF874C715F7F46337503 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				86831D8D420DF68147366891,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0058151ADA73189C0679ACAF = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = main.m;
+			sourceTree = "<group>";
+		};
+		01C0F4DF1D822B4385D50AED = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.xcframework;
+			name = NodeMobile.xcframework;
+			path = Frameworks/NodeMobile.xcframework;
+			sourceTree = SOURCE_ROOT;
+		};
+		01F32B5A0A74D54521D25C2C = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.png;
+			path = "AppIcon60x60@2x.png";
+			sourceTree = "<group>";
+		};
+		02ABC362391A36ECCC00774D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSAddress.h;
+			sourceTree = "<group>";
+		};
+		083A0D4E8C6456915CED129A = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = CoreMedia.framework;
+			path = System/Library/Frameworks/CoreMedia.framework;
+			sourceTree = SDKROOT;
+		};
+		0860CD118CB3A7D8805C14EB = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = CallKit.framework;
+			path = System/Library/Frameworks/CallKit.framework;
+			sourceTree = SDKROOT;
+		};
+		08753398F6C60CE184C7FA26 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = RoomSyncBroadcast.entitlements;
+			sourceTree = "<group>";
+		};
+		09B6AFBDF127983894480439 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSSourceCore.h;
+			sourceTree = "<group>";
+		};
+		0FD4978F7A616A75BB6A4CDC = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSCapture.m;
+			sourceTree = "<group>";
+		};
+		14A75744228B2590FA4CA7F0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSHost.m;
+			sourceTree = "<group>";
+		};
+		15A3B50BC9C9756D2E233CE2 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSAnnouncer.m;
+			sourceTree = "<group>";
+		};
+		1E456CD2C3EA060CC79F8C09 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSPickerViewController.m;
+			sourceTree = "<group>";
+		};
+		21926765AA116752CA029FF9 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSTheme.m;
+			sourceTree = "<group>";
+		};
+		24A87F81C36A68EBA2322310 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSTunnel.m;
+			sourceTree = "<group>";
+		};
+		27B9CC3D9E3B79E97A2F5A40 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSSilence.m;
+			sourceTree = "<group>";
+		};
+		28AFB5998C12E25FF19C779D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSSilence.h;
+			sourceTree = "<group>";
+		};
+		290D16D5616A64D780CF922D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSRoomViewController.m;
+			sourceTree = "<group>";
+		};
+		296DF5CA725BF3C486349AE1 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = Foundation.framework;
+			path = System/Library/Frameworks/Foundation.framework;
+			sourceTree = SDKROOT;
+		};
+		2CFA7DE242E5CB20E25E35A0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = Network.framework;
+			path = System/Library/Frameworks/Network.framework;
+			sourceTree = SDKROOT;
+		};
+		31A4CE248BA32121DF33FFAE = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSBroadcast.m;
+			sourceTree = "<group>";
+		};
+		3344E807805D77B5E264656D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSHostLogic.h;
+			sourceTree = "<group>";
+		};
+		3BE8F95B455FD4ECE0E1A60B = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = UIKit.framework;
+			path = System/Library/Frameworks/UIKit.framework;
+			sourceTree = SDKROOT;
+		};
+		3D213BBCD9D1A087BE0C7F6E = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSHost.h;
+			sourceTree = "<group>";
+		};
+		41798F318039B05DDDD24543 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSQRViewController.m;
+			sourceTree = "<group>";
+		};
+		492BAF426CCBE45ECAC52F05 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSAnnouncer.h;
+			sourceTree = "<group>";
+		};
+		4A69C2859AA1EDF28B0A6000 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSTheme.h;
+			sourceTree = "<group>";
+		};
+		4B01CCF2E84A9CA1CDD2A4C3 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = ReplayKit.framework;
+			path = System/Library/Frameworks/ReplayKit.framework;
+			sourceTree = SDKROOT;
+		};
+		4F5D5F77957F074F438D6CA7 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.c;
+			path = RSSourceCore.c;
+			sourceTree = "<group>";
+		};
+		5133C8B2F1FFAFB3AD285B81 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		54B1D14EAC98D488C8AD06C5 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = AVFoundation.framework;
+			path = System/Library/Frameworks/AVFoundation.framework;
+			sourceTree = SDKROOT;
+		};
+		5700510755ADE5C9C7ECF30F = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSRoom.h;
+			sourceTree = "<group>";
+		};
+		57C2170437F73E45840A33BD = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = AppDelegate.h;
+			sourceTree = "<group>";
+		};
+		5F8BAA01FD0D004D0BEA37D0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = AppDelegate.m;
+			sourceTree = "<group>";
+		};
+		7CA6FC01560758E55AF1647C = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.c;
+			path = RSAddress.c;
+			sourceTree = "<group>";
+		};
+		8217920BAE6ECA80FC9A7D5B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSCaptureSignals.h;
+			sourceTree = "<group>";
+		};
+		8470E21A0AB5510A174DCBD8 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = RoomSyncBroadcast.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		84D76DCF40A50558DEBD7FB1 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSTunnel.h;
+			sourceTree = "<group>";
+		};
+		850A9416C50AE13B47D08695 = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.png;
+			path = "AppIcon60x60@3x.png";
+			sourceTree = "<group>";
+		};
+		8C78CCDB4EAA651156D1AAE8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSRoomFinder.h;
+			sourceTree = "<group>";
+		};
+		9AE91C50D9E4BDB9C7D70809 = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.png;
+			path = "AppIcon83.5x83.5@2x~ipad.png";
+			sourceTree = "<group>";
+		};
+		9C9963D908275CE2F170A0AE = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSBroadcast.h;
+			sourceTree = "<group>";
+		};
+		9EBD8C2C88435BE45E28A1A6 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSRoomFinder.m;
+			sourceTree = "<group>";
+		};
+		AE3B94EDF0DE8A85941C9309 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSQRViewController.h;
+			sourceTree = "<group>";
+		};
+		B1C593E0A16F3F9EC5E3A76B = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = QuartzCore.framework;
+			path = System/Library/Frameworks/QuartzCore.framework;
+			sourceTree = SDKROOT;
+		};
+		B304C84D6D99AFFA6261442B = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = RoomSync.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B6090FC99C2CDEE2BA8DA389 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSLog.h;
+			sourceTree = "<group>";
+		};
+		B77B7AE3649B0A4D92BD2112 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSCapture.h;
+			sourceTree = "<group>";
+		};
+		B80117F0224B085C26149B55 = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.png;
+			path = "AppIcon76x76@2x~ipad.png";
+			sourceTree = "<group>";
+		};
+		B91939A988E75BCF862CBA87 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = RoomSync.entitlements;
+			sourceTree = "<group>";
+		};
+		BCB8F3FBD5E1077584C04C31 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = ScreenCaptureKit.framework;
+			path = System/Library/Frameworks/ScreenCaptureKit.framework;
+			sourceTree = SDKROOT;
+		};
+		C4AF10DAB0D21E5F99A2C8D4 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = AVFAudio.framework;
+			path = System/Library/Frameworks/AVFAudio.framework;
+			sourceTree = SDKROOT;
+		};
+		CCC20242AA065CD8DBB82E40 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSPickerViewController.h;
+			sourceTree = "<group>";
+		};
+		CD4F489628A1B627ED57757B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = SceneDelegate.h;
+			sourceTree = "<group>";
+		};
+		D328D8730CC6F0182C0029B3 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		D6EE639B17E8BD51704E622A = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = Security.framework;
+			path = System/Library/Frameworks/Security.framework;
+			sourceTree = SDKROOT;
+		};
+		E55CA6D8C597D62EF9E5B22C = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.c;
+			path = RSHostLogic.c;
+			sourceTree = "<group>";
+		};
+		E7D33DF8FEC493931F70F228 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSRoomViewController.h;
+			sourceTree = "<group>";
+		};
+		F16B7C548931099EA735F493 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSRoom.m;
+			sourceTree = "<group>";
+		};
+		F21D4BDFA8A372F4DEA16E5F = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = RSSource.h;
+			sourceTree = "<group>";
+		};
+		FA0AFE9A23E75AF333CC1E01 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = WebKit.framework;
+			path = System/Library/Frameworks/WebKit.framework;
+			sourceTree = SDKROOT;
+		};
+		FBCBFF9918C47016DD1AE681 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = RSSource.m;
+			sourceTree = "<group>";
+		};
+		FBCC7D5272B2B27D8217AE8D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = SceneDelegate.m;
+			sourceTree = "<group>";
+		};
+		FC518F9B855857CDF6193A3F = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder;
+			path = Server;
+			sourceTree = SOURCE_ROOT;
+		};
+		FDB5423CBA701015D6CAAD38 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.framework;
+			name = AudioToolbox.framework;
+			path = System/Library/Frameworks/AudioToolbox.framework;
+			sourceTree = SDKROOT;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3060E6A552140B47569CF355 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F503BB499DF2697B5881C54,
+				25C3121FADD30B99CDC04AD2,
+				9CFB5DF4E370AFF6B0D365BD,
+				4A30F51E7F1DD816648DC1F5,
+				16E01BA187F38CC299D2AADE,
+				C82224A38407C8479F734D65,
+				73637EB3F13F3D6BF6BD9797,
+				CBFBFCF07271F69412F38B18,
+				18D02190A82021429CCCCFCC,
+				EFC0C849549927F2E97D0CAC /* ScreenCaptureKit.framework in Frameworks */,
+				34708577AF0A0E5411BF4B83,
+				7364530F15C04057464A7283,
+				C3F3E6DD6DBA9E59C87B0446,
+				DB79A996C7295A0EBDC89D3B,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8DAE3947BA54FD59D5B3729E = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2BB590EC10FA3759D14CCC02,
+				34DFF7495FB821946B188020,
+				C99D2885308B75FF1A51E809,
+				AA284985034F4C1C8B4E3C57,
+				B590E4067445D27F670BB08B,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0930332A9E1278636B20B33A = {
+			isa = PBXGroup;
+			children = (
+				B304C84D6D99AFFA6261442B,
+				8470E21A0AB5510A174DCBD8,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		09B8CE149858E7B322961A2F = {
+			isa = PBXGroup;
+			children = (
+				57C2170437F73E45840A33BD,
+				5F8BAA01FD0D004D0BEA37D0,
+				D328D8730CC6F0182C0029B3,
+				7CA6FC01560758E55AF1647C,
+				02ABC362391A36ECCC00774D,
+				492BAF426CCBE45ECAC52F05,
+				15A3B50BC9C9756D2E233CE2,
+				B77B7AE3649B0A4D92BD2112,
+				0FD4978F7A616A75BB6A4CDC,
+				3D213BBCD9D1A087BE0C7F6E,
+				14A75744228B2590FA4CA7F0,
+				E55CA6D8C597D62EF9E5B22C,
+				3344E807805D77B5E264656D,
+				B6090FC99C2CDEE2BA8DA389,
+				CCC20242AA065CD8DBB82E40,
+				1E456CD2C3EA060CC79F8C09,
+				AE3B94EDF0DE8A85941C9309,
+				41798F318039B05DDDD24543,
+				5700510755ADE5C9C7ECF30F,
+				F16B7C548931099EA735F493,
+				8C78CCDB4EAA651156D1AAE8,
+				9EBD8C2C88435BE45E28A1A6,
+				E7D33DF8FEC493931F70F228,
+				290D16D5616A64D780CF922D,
+				28AFB5998C12E25FF19C779D,
+				27B9CC3D9E3B79E97A2F5A40,
+				4A69C2859AA1EDF28B0A6000,
+				21926765AA116752CA029FF9,
+				84D76DCF40A50558DEBD7FB1,
+				24A87F81C36A68EBA2322310,
+				B91939A988E75BCF862CBA87,
+				CD4F489628A1B627ED57757B,
+				FBCC7D5272B2B27D8217AE8D,
+				0058151ADA73189C0679ACAF,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		9FA595766FB19E29C978DEA5 = {
+			isa = PBXGroup;
+			children = (
+				8217920BAE6ECA80FC9A7D5B,
+				F21D4BDFA8A372F4DEA16E5F,
+				FBCBFF9918C47016DD1AE681,
+				4F5D5F77957F074F438D6CA7,
+				09B6AFBDF127983894480439,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		B8EC5E3EA8B72545E436EA2E = {
+			isa = PBXGroup;
+			children = (
+				C4AF10DAB0D21E5F99A2C8D4,
+				54B1D14EAC98D488C8AD06C5,
+				FDB5423CBA701015D6CAAD38,
+				0860CD118CB3A7D8805C14EB,
+				083A0D4E8C6456915CED129A,
+				296DF5CA725BF3C486349AE1,
+				2CFA7DE242E5CB20E25E35A0,
+				B1C593E0A16F3F9EC5E3A76B,
+				4B01CCF2E84A9CA1CDD2A4C3,
+				BCB8F3FBD5E1077584C04C31,
+				D6EE639B17E8BD51704E622A,
+				3BE8F95B455FD4ECE0E1A60B,
+				FA0AFE9A23E75AF333CC1E01,
+				01C0F4DF1D822B4385D50AED,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		C7D4D321861510ADE4F07B3F = {
+			isa = PBXGroup;
+			children = (
+				09B8CE149858E7B322961A2F,
+				9FA595766FB19E29C978DEA5,
+				D42F4E0059C9531F89C92EC7,
+				D12C4427F33A9C5E86C6EF2F,
+				FC518F9B855857CDF6193A3F,
+				B8EC5E3EA8B72545E436EA2E,
+				0930332A9E1278636B20B33A,
+			);
+			sourceTree = "<group>";
+		};
+		D12C4427F33A9C5E86C6EF2F = {
+			isa = PBXGroup;
+			children = (
+				01F32B5A0A74D54521D25C2C,
+				850A9416C50AE13B47D08695,
+				B80117F0224B085C26149B55,
+				9AE91C50D9E4BDB9C7D70809,
+			);
+			path = Icons;
+			sourceTree = "<group>";
+		};
+		D42F4E0059C9531F89C92EC7 = {
+			isa = PBXGroup;
+			children = (
+				5133C8B2F1FFAFB3AD285B81,
+				9C9963D908275CE2F170A0AE,
+				31A4CE248BA32121DF33FFAE,
+				08753398F6C60CE184C7FA26,
+			);
+			path = Broadcast;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		50C14E8B4984651CFB7519ED = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 73193D453E661AC196AAC353;
+			buildPhases = (
+				81964E8441CD13223313D733,
+				8DAE3947BA54FD59D5B3729E,
+				E46B491D6924AF8A6A4A4578,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RoomSyncBroadcast;
+			productName = RoomSyncBroadcast;
+			productReference = 8470E21A0AB5510A174DCBD8;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B3F453A99BAEBD82C2CCE668 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D079889E8FA80E1594AA38AE;
+			buildPhases = (
+				134F10B3C9B80A9A5594D253,
+				3060E6A552140B47569CF355,
+				70A8ECA6A0D62C24CC6AEADE,
+				21DEBF874C715F7F46337503,
+				0870D1FA7898319FCA30DFEB,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3E6395322241E9176A426429,
+			);
+			name = RoomSync;
+			productName = RoomSync;
+			productReference = B304C84D6D99AFFA6261442B;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D2366A4A02D9200F64AF8794 = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2600; TargetAttributes = {B3F453A99BAEBD82C2CCE668 = {CreatedOnToolsVersion = 15.0; }; 50C14E8B4984651CFB7519ED = {CreatedOnToolsVersion = 15.0; }; }; };
+			buildConfigurationList = 5835210E5243E84038B4A880;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C7D4D321861510ADE4F07B3F;
+			productRefGroup = 0930332A9E1278636B20B33A;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B3F453A99BAEBD82C2CCE668,
+				50C14E8B4984651CFB7519ED,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		70A8ECA6A0D62C24CC6AEADE = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1E29E2B7EAF06FC07B3B9B4C,
+				2184A2B67AAF9B59A6A4A754,
+				E77B0E126C724FF9B70F7A0C,
+				B1AEF7768163DE3AE5A66197,
+				2C6CB6F0A92E2D95A79A2DD1,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E46B491D6924AF8A6A4A4578 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		134F10B3C9B80A9A5594D253 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				34A87D5804A6A493DE8A7BDF,
+				B72F2BD3326EE21170AAB252,
+				A506FD0590BF7179F81B4A7E,
+				117CCF2A27B00942D2C1DACE,
+				8CB858D79FA49155FEDAAF98,
+				6C733A20E8F585CF807CCBDC,
+				5568F97E38044F598A250136,
+				3F81E28639D8B929982B794C,
+				75EF16264B1B13C99C55EEE3,
+				317C4D60644F7F421739749B,
+				CAC6452B76DA17EF1262F8C3,
+				3BC25B605D58340603AA98CA,
+				66A76B40BF4EBFB8CA8DB2D1,
+				53C0E7273BCE29048ECA1797,
+				2CCEF6EDFA4A0CBEA7C28FE9,
+				113B4864202EDB4B42CA614B,
+				F9A7403FA7C08B38733AC8D9,
+				58024BFF8733627D5B63EFAA,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		81964E8441CD13223313D733 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A6CF0891AD6C6C40C4BDB256,
+				A53CC10B132492EAF2AC1CCD,
+				A1ABE80DDF51A0D617E58318,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3E6395322241E9176A426429 = {
+			isa = PBXTargetDependency;
+			target = 50C14E8B4984651CFB7519ED;
+			targetProxy = D848D65174AC56D4F6AA297D;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		10BC6C0E293AF02916545B71 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES;
+				COMPRESS_PNG_FILES = NO;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_BITCODE = NO;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = s;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				ONLY_ACTIVE_ARCH = NO;
+				RS_APP_GROUP = "group.dev.roomsync.app.$(DEVELOPMENT_TEAM:lower)";
+				SDKROOT = iphoneos;
+				STRIP_PNG_TEXT = NO;
+				USER_HEADER_SEARCH_PATHS = ("$(SRCROOT)/Shared", "$(SRCROOT)/App", );
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		20743B20802F901A04840D64 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Broadcast/RoomSyncBroadcast.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Broadcast/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.roomsync.app.$(DEVELOPMENT_TEAM:lower).broadcast";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		3254FF7DB2EF826E677540E9 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES;
+				COMPRESS_PNG_FILES = NO;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_BITCODE = NO;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = ("DEBUG=1", "$(inherited)", );
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				ONLY_ACTIVE_ARCH = YES;
+				RS_APP_GROUP = "group.dev.roomsync.app.$(DEVELOPMENT_TEAM:lower)";
+				SDKROOT = iphoneos;
+				STRIP_PNG_TEXT = NO;
+				USER_HEADER_SEARCH_PATHS = ("$(SRCROOT)/Shared", "$(SRCROOT)/App", );
+			};
+			name = Debug;
+		};
+		8BFE2E4AEBA855F9E8B0F7AC = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = App/RoomSync.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.roomsync.app.$(DEVELOPMENT_TEAM:lower)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C1ED78377295F9889EE50859 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = App/RoomSync.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.roomsync.app.$(DEVELOPMENT_TEAM:lower)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E8A891BF6CD7B74B5BD3C19D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Broadcast/RoomSyncBroadcast.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Broadcast/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.roomsync.app.$(DEVELOPMENT_TEAM:lower).broadcast";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5835210E5243E84038B4A880 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3254FF7DB2EF826E677540E9,
+				10BC6C0E293AF02916545B71,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		73193D453E661AC196AAC353 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E8A891BF6CD7B74B5BD3C19D,
+				20743B20802F901A04840D64,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D079889E8FA80E1594AA38AE = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C1ED78377295F9889EE50859,
+				8BFE2E4AEBA855F9E8B0F7AC,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D2366A4A02D9200F64AF8794;
+}

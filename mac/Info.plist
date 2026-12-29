@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>RoomSync</string>
+	<key>CFBundleIconFile</key>
+	<string>RoomSync</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.roomsync.mac</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>RoomSync</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>RoomSync shows which song plays in Spotify, and lets you play, pause and skip it from every device.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_roomsync._tcp</string>
+	</array>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>The RoomSync folder with your music and settings is there.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>The RoomSync folder with your music and settings is there.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>The RoomSync folder with your music and settings is there.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>iPhones and other laptops in this Wi-Fi can then find your room.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>The RoomSync folder with your music and settings is there.</string>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<false/>
+	<key>RSFolder</key>
+	<string></string>
+	<key>RSNode</key>
+	<string></string>
+</dict>
+</plist>

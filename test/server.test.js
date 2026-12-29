@@ -32,7 +32,7 @@ async function boot(t, opts = {}) {
     clients.forEach((c) => c.ws.terminate());
     await app.close();
   };
-  t.after(async () => { await close(); if (!opts.dir) fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await close(); if (!opts.dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); });
   const join = async (id, name = id) => { const c = await joinClient(app.port, id, name); clients.push(c); return c; };
   return { app, dir, musicDir, close, join, base: `https://localhost:${app.port}` };
 }
@@ -100,7 +100,7 @@ test('three devices: welcome, clock, defaults, edits, clamping, junk', async (t)
   c.send('device', { id: 'a', patch: { name: 'Kitchen', x: 99, y: -4, volume: 7, channel: 'left', trim: 1e9 } });
   await a.until(() => a.state.devices[0].name === 'Kitchen');
   const { x, y, volume, channel, trim } = a.state.devices[0];
-  assert.deepEqual({ x, y, volume, channel, trim }, { x: 5, y: 0, volume: 1, channel: 'left', trim: 500 });
+  assert.deepEqual({ x, y, volume, channel, trim }, { x: 5, y: 0, volume: 1, channel: 'left', trim: 3500 });
 
   for (const junk of ['', '{', 'null', '[]', '1', '{"t":"device"}', '{"t":"device","id":"a","patch":null}', '{"t":"device","id":{},"patch":{"x":"1"}}',
     '{"t":"room","patch":{"listen":null,"w":"x","mode":"zzz"}}', '{"t":"play","trackId":{}}', '{"t":"play","trackId":"../x"}', '{"t":"seek"}',
@@ -205,7 +205,7 @@ test('pause, seek, resume, next and ended', async (t) => {
 
 test('a returning laptop regains its place, across restarts, by id or name', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomsync-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }));
   const one = await boot(t, { dir });
   const a = await one.join('a', 'Anna');
   const twin = await one.join('a', 'Anna'); // duplicated tab
@@ -357,7 +357,7 @@ test('calibration: too few mics, missing results, unsolved, solver crash, cancel
 
 test('certificate and built-in tracks', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomsync-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }));
   const one = await boot(t, { dir, builtins: true });
   const pem = fs.readFileSync(path.join(dir, 'data', 'cert.pem'));
   const cert = new crypto.X509Certificate(pem);
@@ -383,7 +383,7 @@ test('a used port gives a friendly message', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomsync-'));
   const blocker = net.createServer();
   await new Promise((r) => { blocker.listen(0, r); });
-  t.after(() => { blocker.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { blocker.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); });
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: { ...process.env, PORT: blocker.address().port, HTTP_PORT: 0, NO_OPEN: '1', MUSIC_DIR: `${dir}/m`, DATA_DIR: `${dir}/d` },
   });

@@ -2,6 +2,8 @@
 import { AudioMap } from './audio-map.js';
 import { LAYOUTS } from './spatial.js';
 
+// iPhone and iPad; the iPad calls itself a Mac with a touch screen.
+const TOUCH_APPLE = /^Apple/.test(globalThis.navigator?.vendor || '') && globalThis.navigator.maxTouchPoints > 1;
 const SAMPLE_MS = 50;     // least time between two readings of the output timestamp
 const TARGET_MS = 250;    // how often the worklet gets a fresh line
 const CACHE = 2;          // decoded songs kept (about 115 MB each for 5 min)
@@ -23,7 +25,7 @@ export function computeLiveTarget(clock, map, line, sampleRate, delayMs, ctxTime
   return { ctxTime, pos, slope: at(ctxTime + 1) - pos };
 }
 
-const RING = 6;                                              // s of live sound the worklet can hold
+const RING = 8;                                              // s of live sound the worklet can hold
 const EARLY_FRAMES = 250, EARLY_EPOCHS = 2, EARLY_MS = 5000; // frames kept for a stream that has not been started yet
 
 const abortError = () => Object.assign(new Error('Loading was replaced by another track'), { name: 'AbortError' });
@@ -44,13 +46,17 @@ export class AudioEngine {
     this._line = null;
     this._early = new Map();    // epoch -> [{at, buffer}]
     this._lastSample = -Infinity; this._lastTarget = -Infinity; this._lastResume = -Infinity;
-    this._source = 'timestamp'; this._goodAt = -Infinity; this._good = 0;
+    this._source = 'timestamp'; this._goodAt = -Infinity; this._good = 0; this._late = 0;
   }
 
   get ctx() { return this._ctx; }
   /** Is sound leaving the player right now? */
   get sounding() { return this.running && !!this._status?.sounding; }
   get running() { return !!this._ctx && this._ctx.state === 'running'; }
+  /** How early this output needs its sound, ms: small for its own speaker, up to two seconds for a TV over AirPlay. */
+  get outputMs() { const l = this._ctx?.outputLatency; return l > 0 && l < 10 ? l * 1000 : 0; }
+  /** Shared time at which a recorded frame was taken, plus something constant for as long as the microphone stays open. */
+  sharedAtFrame(ctxSec) { return this.map.ready && this.clock.ready ? this.clock.toShared(this.map.perfAtCtx(ctxSec - this._late)) : null; }
   /** Which source feeds the map: 'timestamp' (exact) or 'latency' (estimate). */
   get timingSource() { return this._source; }
 
@@ -63,6 +69,7 @@ export class AudioEngine {
   }
 
   async _start() {
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'play-and-record') navigator.audioSession.type = 'playback'; } catch { /* only on Apple's own */ } // else the iPhone's silent switch wins
     // 'playback', not 'interactive': large output buffers survive a busy CPU. Every underrun shifts the audio timeline
     // and would be heard as a jump, while a constant latency costs nothing because the output timestamps include it.
     const ctx = new (globalThis.AudioContext || globalThis.webkitAudioContext)({ latencyHint: 'playback' });
@@ -124,11 +131,16 @@ export class AudioEngine {
     let ok = false;
     if (ts && ts.contextTime > 0 && ts.performanceTime > 0) {
       const latency = c.currentTime - (ts.contextTime + (now - ts.performanceTime) / 1000);
-      ok = latency > -0.03 && latency < 1.5 && now - ts.performanceTime < 1000;
+      ok = latency > -0.03 && latency < 4 && now - ts.performanceTime < 1000;
     }
     if (ok) { this._good++; this._goodAt = now; } else this._good = 0;
     if (this._source === 'timestamp') {
-      if (ok) this.map.add(ts.contextTime, ts.performanceTime);
+      if (ok) {
+        // An iPhone reports when a block was made, not when it is heard; the way to the loudspeaker is told apart.
+        const late = TOUCH_APPLE ? c.outputLatency || 0 : 0;
+        if (Math.abs(late - this._late) > 0.001) { this._late = late; this._resetMap(true); }
+        this.map.add(ts.contextTime - this._late, ts.performanceTime);
+      }
       else if (now - this._goodAt > 1500) { this._source = 'latency'; this._resetMap(true); }
     } else if (this._good >= 10) { this._source = 'timestamp'; this._resetMap(true); }
     if (this._source === 'latency') {
@@ -140,12 +152,21 @@ export class AudioEngine {
     const now = performance.now(), c = this._ctx;
     if (!c) return;
     if (c.state !== 'running') { this._resume(); return; }
+    if (TOUCH_APPLE) this._unfreeze(c, now);
     if (now - this._lastSample >= SAMPLE_MS) {
       if (now - this._lastSample > 3000) { this._resetMap(true); this._hush(); } // the laptop slept, or the page was frozen
       this._lastSample = now;
       this._sample(now);
     }
     if (now - this._lastTarget >= TARGET_MS) this._sendTarget(now);
+  }
+
+  /** After a call or a pause an iPhone can say 'running' while its audio stands still. */
+  _unfreeze(c, now) {
+    if (c.currentTime !== this._moved?.time || document.visibilityState === 'hidden') { this._moved = { time: c.currentTime, at: now }; return; }
+    if (now - this._moved.at < 1200) return;
+    this._moved = { time: c.currentTime, at: now + 3000 };
+    c.suspend().then(() => c.resume()).catch(() => {});
   }
 
   _sendTarget(now = performance.now()) {

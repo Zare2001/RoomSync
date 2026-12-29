@@ -249,3 +249,25 @@ test('the screen has a place of its own: it stays when the spot moves, and turns
   say({ screen: null }); assert.equal(r.room.screen, null);
   await r.close();
 });
+
+test('a remote control: no sound, no place, no part in tuning; roles can change', async () => {
+  const { r, log, at } = await room(['A', 'B', 'C', 'phone'], ['A', 'B', 'C', 'phone']);
+  const bin = [];
+  const d = r.join({ send() {}, sendBinary: (b) => bin.push(b) }, { id: 'hand', name: 'Hand', role: 'remote' });
+  assert.equal(r.snapshot().devices.find((x) => x.id === 'hand').role, 'remote');
+  assert.deepEqual(r.speakers().map((x) => x.id), ['A', 'B', 'C']);
+  assert.equal(r.listener().id, 'phone');
+  const place = [d.x, d.y];
+  r.startCalib(); await sleep(500);
+  assert.ok(log.find((m) => m.t === 'calibDone').ok);
+  assert.ok(log.filter((m) => m.t === 'calibRun').every((m) => !m.order.includes('hand') && !m.record.includes('hand')));
+  r.turnMap({ turn: 40 });
+  assert.deepEqual([d.x, d.y], place);
+  r.handle(at('A'), { t: 'device', id: 'hand', patch: { role: 'listener' } });
+  assert.deepEqual([at('phone').listener, d.listener, d.remote], [false, true, false]);
+  r.handle(at('A'), { t: 'device', id: 'hand', patch: { role: 'speaker' } });
+  assert.deepEqual([d.listener, d.remote, r.speakers().length], [false, false, 5]);
+  r.handle(at('A'), { t: 'device', id: 'hand', patch: { role: 'nonsense' } });
+  assert.equal(r.speakers().length, 5);
+  await r.close();
+});

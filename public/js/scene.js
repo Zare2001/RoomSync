@@ -145,7 +145,8 @@ export class ScenePanel {
 
   renderMovie(state, devices, room, myId, on) {
     const m = state.movie, info = m && state.movies?.find(x => x.id === m.id), noTools = state.movieTools === false;
-    $('mvTools').hidden = !noTools; $('mvFiles').hidden = noTools;
+    const byPhone = state.host?.platform === 'phone';
+    $('mvTools').hidden = !noTools || byPhone; $('mvPhone').hidden = !byPhone; $('mvFiles').hidden = noTools;
     $('mvNow').hidden = !m;
     if (m) {
       setName($('mvTitle'), m.title || m.id);
@@ -224,7 +225,7 @@ export class ScenePanel {
   /** Uploads the video files, one after the other. Returns the files that are no video. */
   addMovies(files) {
     const all = [...files], ok = all.filter(f => VIDEO.test(f.name));
-    if (ok.length && this.view?.state.movieTools === false) { this.note('Install the free helper program first.'); return all.filter(f => !ok.includes(f)); }
+    if (ok.length && this.view?.state.movieTools === false) { this.note(this.view.state.host?.platform === 'phone' ? 'An iPhone host cannot play movie files.' : 'Install the free helper program first.'); return all.filter(f => !ok.includes(f)); }
     for (const f of ok) {
       const li = mk('li'), text = mk('span', '', f.name), bar = mk('progress'), stop = mk('button', 'btn', 'Cancel');
       bar.max = 1; bar.value = 0; bar.setAttribute('aria-label', `Copying ${f.name}`); stop.type = 'button';
