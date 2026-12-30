@@ -197,3 +197,53 @@ test('switching the listener on and off; dragging the spot moves it', async () =
   assert.equal(r.speakers().length, 3);
   await r.close();
 });
+
+const measured = async (k, from, id) => {
+  k.log.length = 0; k.r.handle(k.at(from), { t: 'calib', action: 'near', id });
+  for (let i = 0; i < 200 && !k.log.some((m) => m.t === 'calibDone'); i++) await sleep(5);
+  return k.log.find((m) => m.t === 'calibDone');
+};
+
+test('one Bluetooth speaker by hand: only that one changes, whatever was wrong with it', async () => {
+  const k = room(['A', 'B', 'C', 'boxA', 'boxB', 'phone']); await k.tune();
+  const before = Object.fromEntries(k.r.speakers().map((d) => [d.id, d.trim]));
+  TRUTH.boxA.e = 420; // connected again, now later
+  const place = { ...TRUTH.boxA }; Object.assign(TRUTH.boxA, { x: TRUTH.A.x, y: TRUTH.A.y + 0.15 }); // the laptop is held next to it
+  const done = await measured(k, 'A', 'boxA');
+  Object.assign(TRUTH.boxA, { x: place.x, y: place.y });
+  assert.ok(done.ok && done.near, done.message); assert.match(done.message, /^boxA plays 416 ms later than A/);
+  assert.equal(k.log.filter((m) => m.t === 'calibRun').length, 1);
+  assert.ok(uneven(k.r) < 0.5, `${uneven(k.r)}`);
+  for (const d of k.r.speakers()) if (d.id !== 'boxA') assert.equal(d.trim, before[d.id], d.id);
+  // Not from a phone, a box, the listening spot, and not for a laptop.
+  for (const [a, b] of [['phone', 'boxA'], ['boxB', 'boxA'], ['A', 'B']]) { k.r.handle(k.at(a), { t: 'calib', action: 'near', id: b }); assert.equal(k.r.run, null, a + b); }
+  TRUTH.boxA.e = 190;
+  await k.r.close();
+});
+
+test('by hand, a speaker that is not heard keeps what it had, and is waited for longer next time', async () => {
+  let deaf = true;
+  const k = room(['A', 'boxA'], { hear: (l, s, x) => (deaf && s === 'boxA' ? null : x) });
+  const first = await measured(k, 'A', 'boxA');
+  assert.equal(first.ok, false); assert.match(first.message, /A did not hear boxA/); assert.equal(k.at('boxA').trim, 0);
+  deaf = false; const next = await measured(k, 'A', 'boxA');
+  assert.ok(next.ok, next.message); assert.equal(k.log.find((m) => m.t === 'calibRun').slotMs, 3500);
+  await k.r.close();
+});
+
+test('30 December: a Bluetooth speaker whose delay is still moving is tuned to where it is now', async () => {
+  // As it was heard: 127, 104 and 77 ms late in the three rounds.
+  const k = room(['A', 'B', 'C', 'boxA'], { hear: (l, s, x) => (s === 'boxA' ? { ...x, at: x.at + [50, 27, 0][x.round] } : x) }), { done } = await k.tune();
+  assert.ok(done.ok, done.message); assert.match(done.message, /delay of boxA is still moving/);
+  assert.ok(uneven(k.r) < 0.5, `${uneven(k.r)}`);
+  await k.r.close();
+});
+
+test('a phone whose page cannot play is told apart from a speaker that is too soft', async () => {
+  const k = room(['A', 'B', 'boxA'], { hear: (l, s, x) => (s === 'boxA' ? null : x) });
+  const send = k.r.broadcast.bind(k.r);
+  k.r.broadcast = (m) => { send(m); if (m.t === 'calibRun') k.r.handle(k.at('boxA'), { t: 'calibPlayed', runId: m.runId, n: 0 }); };
+  const { done } = await k.tune();
+  assert.match(done.message, /^boxA made no sound\. Open RoomSync on it and tap the screen\. The other 2 are in sync\.$/);
+  await k.r.close();
+});

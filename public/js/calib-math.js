@@ -628,14 +628,17 @@ function listenTo(mine, ids, order, slotMs, loose = []) {
   }
   const rate = slopes.length ? middle(slopes) : 0;
   const heard = raw.map((o) => {
-    const good = agreeing(o.map((q) => ({ ...q, v: q.v - rate * q.nominal })), loose.includes(o[0]?.id) ? LOOSE_MS : AGREE_MS);
+    const far = loose.includes(o[0]?.id), all = o.map((q) => ({ ...q, v: q.v - rate * q.nominal })), spread = Math.max(...all.map((q) => q.v)) - Math.min(...all.map((q) => q.v));
+    // The delay of a Bluetooth speaker can still be moving. Then the last one is the best guess.
+    let good = agreeing(all, far ? LOOSE_MS : AGREE_MS);
+    if (!good && far && spread < SETTLING_MS) good = [all.reduce((a, b) => (b.nominal > a.nominal ? b : a))];
     if (!good || !good.length) return null;
     const v = middle(good.map((g) => g.v)), drrs = good.map((g) => g.drr).filter((d) => d !== null);
     const levels = good.map((g) => g.level).filter((d) => d !== null);
     return {
       level: levels.length ? middle(levels) : null,
       v, snr: middle(good.map((g) => g.snr)), dev: middle(good.map((g) => Math.abs(g.v - v))),
-      drr: drrs.length ? middle(drrs) : null, echoes: good.reduce((a, b) => (b.snr > a.snr ? b : a)).echoes,
+      drr: drrs.length ? middle(drrs) : null, spread: far ? spread : 0, echoes: good.reduce((a, b) => (b.snr > a.snr ? b : a)).echoes,
     };
   });
   return { heard, any: raw.some((o) => o.length) };
@@ -936,6 +939,7 @@ function fitIn(pts, w, h, mayTurn) {
   return pts.map((v) => ({ x: clamp(v.x, 0, w), y: clamp(v.y, 0, h) }));
 }
 
+const SETTLING_MS = 120;   // ms by which the delay of a Bluetooth speaker may move during a round
 const OWN_SPREAD = 120;   // ms: laptops and phones with their own loudspeakers differ less than this, travel included
 const MOST_CUT = 9;       // dB: louder ones are turned down this far at most, so one soft device never silences the rest
 
@@ -965,7 +969,7 @@ export function solveRound({ order, results, slotMs, devices, listener = null, r
       if (!o) return;
       const by = sure ? o.v - sure.v : 0;
       if (devices[s].ext ? by < -OWN_SPREAD || by > slotMs : by < -OWN_SPREAD || (by > OWN_SPREAD && (o.level ?? 0) < top - 15 && s !== l)) return;
-      obs.push({ l, s, v: o.v, level: o.level, dev: o.dev });
+      obs.push({ l, s, spread: o.spread, v: o.v, level: o.level, dev: o.dev });
     });
   });
 
@@ -1077,6 +1081,7 @@ export function solveRound({ order, results, slotMs, devices, listener = null, r
   return {
     trims: Object.fromEntries(heard.map((s) => [ids[s], last - e(s)])), late: Object.fromEntries(heard.map((s) => [ids[s], e(s) - usual])), missing,
     positions: pts && Object.fromEntries(nodes.map((d, i) => [d.id, pts[i]]).filter(([id]) => !missing.includes(id))), levels, soft,
+    moving: heard.filter((s) => obs.some((o) => o.s === s && o.spread > 15)).map((s) => ids[s]), // Bluetooth speakers that did not keep one delay
     off: inside.length ? Math.sqrt(mean(inside.map((o) => o.r ** 2))) : null,
   };
 }

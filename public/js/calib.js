@@ -21,6 +21,7 @@ export class Calibrator {
     this.refused = false; // people said no
     this.error = null;   // plain text reason after enableMic() gave false or run() gave nothing
     this.running = false;
+    this.played = 0; // chirps in the last run
     this._turn = 0; // goes up when what is going on has to stop
     this._modules = new WeakSet();
   }
@@ -112,7 +113,7 @@ export class Calibrator {
         const left = start - this.clock.toShared(performance.now());
         if (left < 0) break;
         const s = left < lead && this.engine.playBufferAtShared(chirp, start, CHIRP_GAIN);
-        if (s) { sounds.push(s); break; }
+        if (s) { sounds.push(s); this.played++; break; }
         await sleep(Math.max(10, Math.min(200, left - lead)));
       }
     }
@@ -125,6 +126,7 @@ export class Calibrator {
    */
   async run({ order, rounds, t0, slotMs, expect, radius }, myId, { listen = true, keep = false, far = false } = {}) {
     const lead = LEAD_MS + (this.engine.outputMs > 100 ? this.engine.outputMs : 0);
+    this.played = 0;
     const rest = far && order.includes(myId) && this.engine.ctx ? this._keepAwake(this.engine.ctx) : null;
     if (!listen) {
       try { await this._playOnly({ order, rounds, t0, slotMs }, myId, lead); if (rest) await sleep(lead + slotMs); } finally { rest?.(); }
@@ -176,7 +178,7 @@ export class Calibrator {
           const s = mine[0];
           // null = the engine is not ready yet: try again until the slot has begun.
           const sound = s.start > shared && this.engine.playBufferAtShared(chirp, s.start, CHIRP_GAIN);
-          if (sound) playing.push(sound);
+          if (sound) { playing.push(sound); this.played++; }
           else if (s.start > shared) break;
           mine.shift();
         }

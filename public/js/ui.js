@@ -188,10 +188,10 @@ function onState(s) {
   if (s.room && (s.devices || []).filter(d => moved(d, s.room)).length > 1) tick('place');
   if (last?.ok) { tick('tune'); tick('place'); } // tuning also finds the places
   if (root.dataset.playing === 'true') tick('play');
-  const head = running ? 'Listening. Keep the room quiet.' : last ? (last.ok ? 'The room is in tune.' : last.partial ? 'Almost. Not everything was heard.' : 'Tuning did not work.') : '';
+  const head = running ? 'Listening. Keep the room quiet.' : last ? (last.near ? (last.ok ? 'Speaker measured.' : 'Measuring did not work.') : last.ok ? 'The room is in tune.' : last.partial ? 'Almost. Not everything was heard.' : 'Tuning did not work.') : '';
   put($('calHead'), head || TUNE_LEAD);
   $('calHead').dataset.result = running ? 'busy' : last ? (last.ok ? 'ok' : 'bad') : '';
-  put($('earHead'), running ? 'Keep quiet' : last ? (last.ok ? 'In tune' : last.partial ? 'Almost' : 'Not in tune') : ''); $('earHead').hidden = !head; $('earHead').dataset.result = $('calHead').dataset.result;
+  put($('earHead'), running ? 'Keep quiet' : last ? (last.near ? (last.ok ? 'Measured' : 'Not measured') : last.ok ? 'In tune' : last.partial ? 'Almost' : 'Not in tune') : ''); $('earHead').hidden = !head; $('earHead').dataset.result = $('calHead').dataset.result;
   $('ear').dataset.result = $('calHead').dataset.result;
   document.querySelector('.calib').classList.toggle('tuned', !running && !!last?.ok);
   labelTune();

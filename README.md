@@ -135,6 +135,7 @@ A Bluetooth speaker is often 0.1 to 0.3 seconds late, and a TV over AirPlay abou
 3. Tune the room as always. Somebody else has to listen: a laptop that plays through its own speakers, or a phone on the listening spot.
 
 - A speaker that was switched off and on again can have another delay. Tune again.
+- One speaker by hand: on a MacBook that plays, open **Tune the room**, hold the MacBook about 10 cm from the speaker and press **Measure** next to its name. Only that speaker changes.
 - A TV that is more than a second late is not heard the first time. Tune once more: RoomSync then waits longer for it.
 - Some speakers change their delay while they play. RoomSync cannot follow that.
 

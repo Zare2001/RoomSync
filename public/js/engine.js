@@ -4,6 +4,7 @@ import { LAYOUTS } from './spatial.js';
 
 // iPhone and iPad; the iPad calls itself a Mac with a touch screen.
 const TOUCH_APPLE = /^Apple/.test(globalThis.navigator?.vendor || '') && globalThis.navigator.maxTouchPoints > 1;
+const ANDROID = /Android/.test(globalThis.navigator?.userAgent || '');
 const SAMPLE_MS = 50;     // least time between two readings of the output timestamp
 const TARGET_MS = 250;    // how often the worklet gets a fresh line
 const CACHE = 2;          // decoded songs kept (about 115 MB each for 5 min)
@@ -52,6 +53,8 @@ export class AudioEngine {
   get ctx() { return this._ctx; }
   /** Is sound leaving the player right now? */
   get sounding() { return this.running && !!this._status?.sounding; }
+  /** Says that it runs, but nothing comes out: only loading the page again helps then. */
+  get stuck() { return this.running && !!this._moved && performance.now() - this._moved.since > 6000; }
   get running() { return !!this._ctx && this._ctx.state === 'running'; }
   /** How early this output needs its sound, ms: small for its own speaker, up to two seconds for a TV over AirPlay. */
   get outputMs() { const l = this._ctx?.outputLatency; return l > 0 && l < 10 ? l * 1000 : 0; }
@@ -152,7 +155,7 @@ export class AudioEngine {
     const now = performance.now(), c = this._ctx;
     if (!c) return;
     if (c.state !== 'running') { this._resume(); return; }
-    if (TOUCH_APPLE) this._unfreeze(c, now);
+    if (TOUCH_APPLE || ANDROID) this._unfreeze(c, now);
     if (now - this._lastSample >= SAMPLE_MS) {
       if (now - this._lastSample > 3000) { this._resetMap(true); this._hush(); } // the laptop slept, or the page was frozen
       this._lastSample = now;
@@ -161,11 +164,11 @@ export class AudioEngine {
     if (now - this._lastTarget >= TARGET_MS) this._sendTarget(now);
   }
 
-  /** After a call or a pause an iPhone can say 'running' while its audio stands still. */
+  /** After a call, or when a Bluetooth speaker went away and came back, a phone can say 'running' while its audio stands still. */
   _unfreeze(c, now) {
-    if (c.currentTime !== this._moved?.time || document.visibilityState === 'hidden') { this._moved = { time: c.currentTime, at: now }; return; }
+    if (c.currentTime !== this._moved?.time || document.visibilityState === 'hidden') { this._moved = { time: c.currentTime, at: now, since: now }; return; }
     if (now - this._moved.at < 1200) return;
-    this._moved = { time: c.currentTime, at: now + 3000 };
+    this._moved = { time: c.currentTime, at: now + 3000, since: this._moved.since };
     c.suspend().then(() => c.resume()).catch(() => {});
   }
 
@@ -321,6 +324,20 @@ export class AudioEngine {
   setDelay(ms) { ms = +ms || 0; if (ms !== this._delay) { this._delay = ms; this._sendTarget(); } }
   /** Fixed factor on top of the volume: evens out laptops that are not equally loud. */
   setLevel(g) { const v = Math.max(0, Math.min(1, +g || 0)); if (v !== this._level) { this._level = v; this._sendGain(); } }
+  /**
+   * Chrome on Android lets go of the loudspeaker after 30 s of pure silence, and Bluetooth speakers fall asleep. When the
+   * sound comes back it is late by another amount. A noise of -80 dB, which nobody can hear, keeps the way open.
+   */
+  setAwake(on) {
+    const c = this._ctx;
+    if (!c || !!on === !!this._noise) return;
+    if (!on) { this._noise.stop(); this._noise = null; return; }
+    const b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0), s = this._noise = c.createBufferSource();
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() - 0.5) * 3e-4;
+    s.buffer = b; s.loop = true;
+    s.onended = () => s.disconnect();
+    s.connect(c.destination); s.start();
+  }
   setVolume(v) { this._volume = Math.max(0, Math.min(1, +v || 0)); this._sendGain(); }
   mute(on) { this._muted = !!on; this._sendGain(); }
   setChannel(c) { this._channel = c; this._post({ type: 'channel', value: c }); }

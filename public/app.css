@@ -643,3 +643,11 @@ input.dev-name:focus{border-color:var(--edge)!important;background:var(--raised)
 /* nothing in the tuning card may be wider than the card */
 #calBody,#calSetup,#calRun{min-width:0;grid-template-columns:minmax(0,1fr)}
 #calSetup .btn,#calRun .btn{max-width:100%;white-space:normal}
+#near{width:100%;gap:8px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);padding-top:14px}
+.near-head,.near-list span{font-weight:600}
+.near-list{display:grid}
+.near-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0}
+.near-list span{overflow-wrap:anywhere;min-width:0}
+.near-list small{display:block;font-size:13px;font-weight:400;color:var(--muted)}
+.near-list small.ok{color:var(--good)}
+.near-list .btn{flex:none}
