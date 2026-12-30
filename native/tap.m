@@ -148,8 +148,9 @@ done:
 #pragma mark - State shared by ctl and sender (never the IOProc)
 
 static pthread_mutex_t gStateLock = PTHREAD_MUTEX_INITIALIZER;
-static NSString *gState = @"starting", *gMessage = @"";
-static uint32_t gRate;
+static NSString *gState = @"starting", *gMessage = @"", *gWhy = @""; // gWhy: what made it build the last tap
+static uint32_t gRate, gBuilds, gCount; // gCount: processes in the tap
+static bool gMuted;
 static uint32_t gStateVersion = 1;
 
 static void setState(NSString *state, NSString *message, uint32_t rate) {
@@ -257,6 +258,7 @@ static AudioObjectID clockDevice(AudioObjectID def) {
 static dispatch_queue_t gCtl;
 static NSString *gPrefix;
 static AudioObjectID gTap = kAudioObjectUnknown, gAgg = kAudioObjectUnknown;
+static AudioObjectID gOld = kAudioObjectUnknown; // the tap of before a rebuild: it keeps the app silent until the new one runs
 static AudioDeviceIOProcID gProcID;
 static NSArray<NSNumber *> *gProcs;
 static AudioObjectID gDefault, gClock;
@@ -271,7 +273,12 @@ static _Atomic int gExiting;
 static double nowSec(void) { return (double)mach_absolute_time() * gNsPerTick * 1e-9; }
 static void evaluate(void);
 
-static void teardown(void) {
+static void dropOld(void) {
+    if (gOld != kAudioObjectUnknown) AudioHardwareDestroyProcessTap(gOld);
+    gOld = kAudioObjectUnknown;
+}
+
+static void teardown(bool keepSilent) {
     atomic_store(&gIOActive, 0);
     AudioObjectPropertyAddress ra = addr(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal);
     if (gRateListener && gClock) AudioObjectRemovePropertyListenerBlock(gClock, &ra, gCtl, gRateListener);
@@ -286,9 +293,17 @@ static void teardown(void) {
     }
     gProcID = NULL;
     gAgg = kAudioObjectUnknown;
-    if (gTap != kAudioObjectUnknown) AudioHardwareDestroyProcessTap(gTap);
+    if (!keepSilent || gTap != kAudioObjectUnknown) dropOld();
+    if (keepSilent) gOld = gTap != kAudioObjectUnknown ? gTap : gOld;
+    else if (gTap != kAudioObjectUnknown) AudioHardwareDestroyProcessTap(gTap);
     gTap = kAudioObjectUnknown;
     gBuilt = false;
+}
+
+static bool tapMuted(void) {
+    CFTypeRef d = NULL;
+    if (!getProp(gTap, kAudioTapPropertyDescription, kAudioObjectPropertyScopeGlobal, &d, sizeof d) || !d) return false;
+    return ((CATapDescription *)CFBridgingRelease(d)).muteBehavior == CATapMuted;
 }
 
 // Returns nil on success, otherwise what went wrong. The caller tears down on failure.
@@ -303,12 +318,25 @@ static NSString *build(NSArray<NSNumber *> *procs, AudioObjectID def) {
     desc.name = @"RoomSync";
     desc.UUID = [NSUUID UUID];
     desc.privateTap = YES;
-    desc.muteBehavior = CATapMutedWhenTapped;
+    // Not CATapMutedWhenTapped: whenever nobody reads for a moment, the app would be heard next to its delayed copy.
+    desc.muteBehavior = CATapMuted;
     OSStatus e = AudioHardwareCreateProcessTap(desc, &gTap);
     if (e != noErr || gTap == kAudioObjectUnknown) {
         gTap = kAudioObjectUnknown;
         return [NSString stringWithFormat:@"macOS refused the audio tap (%@).", errName(e)];
     }
+    // Ask macOS what it made of it, and insist once.
+    bool muted = tapMuted();
+    if (!muted) {
+        AudioObjectPropertyAddress ta = addr(kAudioTapPropertyDescription, kAudioObjectPropertyScopeGlobal);
+        CFTypeRef d = (__bridge CFTypeRef)desc;
+        AudioObjectSetPropertyData(gTap, &ta, 0, NULL, sizeof d, &d);
+        muted = tapMuted();
+    }
+    pthread_mutex_lock(&gStateLock);
+    gMuted = muted;
+    gCount = (uint32_t)procs.count;
+    pthread_mutex_unlock(&gStateLock);
 
     NSDictionary *agg = @{
         @kAudioAggregateDeviceNameKey : @"RoomSync Tap",
@@ -382,8 +410,8 @@ static NSString *build(NSArray<NSNumber *> *procs, AudioObjectID def) {
     return nil;
 }
 
-static void rebuild(NSArray<NSNumber *> *procs, AudioObjectID def) {
-    teardown();
+static void rebuild(NSArray<NSNumber *> *procs, AudioObjectID def, NSString *why) {
+    teardown(![why isEqualToString:@"no sound"] && ![why isEqualToString:@"sound service"]); // these need a clean start
     gForce = false;
     gZeroSince = gStallSince = 0;
     gSeenCallbacks = atomic_load(&gCallbacks);
@@ -392,15 +420,21 @@ static void rebuild(NSArray<NSNumber *> *procs, AudioObjectID def) {
     NSString *err = build(procs, def);
     gBuiltAt = nowSec();
     if (err) {
-        teardown();
+        teardown(false);
         gFailures++;
         gRetryAt = gBuiltAt + fmin(30, pow(2, gFailures));
         setState(@"error", err, 0);
         return;
     }
+    dropOld();
     gBuilt = true;
     gFailures = 0;
     setState(@"capturing", @"", gIO.rate);
+    pthread_mutex_lock(&gStateLock);
+    gWhy = why;
+    gBuilds++;
+    gStateVersion++;
+    pthread_mutex_unlock(&gStateLock);
 }
 
 static void evaluate(void) {
@@ -408,7 +442,7 @@ static void evaluate(void) {
     double t = nowSec();
     NSArray<NSNumber *> *procs = findProcesses(gPrefix);
     if (procs.count == 0) {
-        teardown();
+        teardown(false);
         gFailures = 0;
         gRetryAt = 0;
         setState(@"waiting", @"Waiting for the Spotify app to play something.", 0);
@@ -416,13 +450,13 @@ static void evaluate(void) {
     }
     AudioObjectID def = defaultOutput();
     if (!gBuilt) {
-        if (t >= gRetryAt || ![procs isEqualToArray:gProcs] || def != gDefault) rebuild(procs, def);
+        if (t >= gRetryAt || ![procs isEqualToArray:gProcs] || def != gDefault) rebuild(procs, def, gFailures ? @"again" : @"start");
         return;
     }
     if (t - gBuiltAt < 1) return; // let changes settle; the 1 s poll looks again
 
-    bool change = gForce || ![procs isEqualToArray:gProcs] || def != gDefault || nominalRate(gClock) != gClockRate ||
-                  nominalRate(gAgg) != gAggRate;
+    NSString *change = gForce ? @"sound service" : ![procs isEqualToArray:gProcs] ? @"other processes" : def != gDefault ? @"other output"
+                     : nominalRate(gClock) != gClockRate || nominalRate(gAgg) != gAggRate ? @"other rate" : nil;
 
     uint64_t calls = atomic_load(&gCallbacks), loud = atomic_load(&gLoudCallbacks);
     if (calls != gSeenCallbacks) gStallSince = 0;
@@ -444,15 +478,15 @@ static void evaluate(void) {
     if (suspicious && t >= gNextZeroRebuild) {
         gNextZeroRebuild = t + gZeroBackoff;
         gZeroBackoff = fmin(300, gZeroBackoff * 2);
-        change = true;
+        change = @"no sound";
     }
-    if (change) rebuild(procs, def);
+    if (change) rebuild(procs, def, change);
 }
 
 static void quit(void) {
     if (atomic_exchange(&gExiting, 1)) return;
     dispatch_async(gCtl, ^{
-        teardown();
+        teardown(false);
         _exit(0);
     });
     // If Core Audio hangs, leave anyway: macOS then removes this process's tap, and Spotify is audible again.
@@ -532,8 +566,9 @@ static void *senderMain(void *arg) {
         ok = drainRing();
         double t = nowSec();
         pthread_mutex_lock(&gStateLock);
-        NSString *state = gState, *message = gMessage;
-        uint32_t rate = gRate, version = gStateVersion;
+        NSString *state = gState, *message = gMessage, *why = gWhy;
+        uint32_t rate = gRate, version = gStateVersion, builds = gBuilds, count = gCount;
+        bool muted = gMuted;
         pthread_mutex_unlock(&gStateLock);
         if (ok && (version != sentVersion || t >= nextStatus)) {
             @autoreleasepool {
@@ -543,7 +578,8 @@ static void *senderMain(void *arg) {
                 if (!isfinite(peak)) peak = 1;
                 ok = sendJSON(@{
                     @"state" : state, @"message" : message, @"peak" : @(peak), @"sampleRate" : @(rate),
-                    @"dropped" : @(atomic_load(&gDropped)), @"pid" : @(getpid())
+                    @"dropped" : @(atomic_load(&gDropped)), @"pid" : @(getpid()),
+                    @"builds" : @(builds), @"why" : why, @"processes" : @(count), @"muted" : @(muted)
                 });
             }
             sentVersion = version;

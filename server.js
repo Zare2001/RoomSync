@@ -60,13 +60,16 @@ function watchCode(room) {
   return timer;
 }
 
-/** Small log in the data folder; starts afresh when it gets long. */
+/** Small log in the data folder; starts afresh when it gets long, and keeps the one before. */
 function fileLog(file) {
+  let queue = Promise.resolve();
   return (line) => {
-    fs.stat(file, (e, st) => {
-      const text = `${new Date().toISOString()} ${line}\n`;
-      (st?.size > 256 * 1024 ? fs.writeFile : fs.appendFile)(file, text, { mode: 0o600 }, () => {});
-    });
+    const text = `${new Date().toISOString()} ${line}\n`;
+    queue = queue.then(async () => {
+      const st = await fs.promises.stat(file).catch(() => null);
+      if (st?.size > 256 * 1024) await fs.promises.rename(file, file.replace(/\.log$/, '.previous.log')); // a tuning of half an hour ago can still be read
+      await fs.promises.appendFile(file, text, { mode: 0o600 });
+    }).catch(() => {});
   };
 }
 

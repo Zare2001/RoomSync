@@ -7,7 +7,6 @@ Play your Spotify on several MacBooks in one room, in time with each other. One 
 **As an app.** Double-click **mac/Install on Mac.command** once. RoomSync is then in your Applications, with everything it needs inside. Open it and the page opens; its icon in the Dock and the menu bar has the address for other devices, Restart, Open at Login and Quit.
 
 - The first time, macOS asks whether RoomSync may open its folder, find devices in your network, and later control Spotify. Allow all three.
-- When somebody else already has a room in your network, for example an iPhone, the app asks whether you want to join it. Later you find it in the menu bar as **Join the Room of …**. While you are in another room, this Mac hosts nothing.
 - The app starts the RoomSync that is in this folder, so leave the folder where it is. Your music and settings are in it.
 - You need macOS 13 or newer and Apple's command line tools (`xcode-select --install`). The log is `data/mac-app.log`.
 
@@ -80,7 +79,7 @@ Sound needs about 3 ms per metre, so it cannot line up exactly everywhere at onc
 Each laptop chirps a few times and listens to the others. RoomSync then knows the real delay, loudness and place of every device. It times the direct sound, not the reflections from the walls.
 
 1. Every device asks for its microphone when it joins. Choose **Allow on every visit**, then it asks only once. Press **Tune the room** on the right. Use the built-in speakers at about 60% volume.
-2. Keep RoomSync visible on every laptop, because browsers open no microphone for a hidden tab. Keep the room quiet and start. With [a phone on the listening spot](#a-phone-on-the-listening-spot) only that phone has to listen, and the laptops may show something else.
+2. Keep the page in front on every laptop, keep the room quiet and start.
 3. If the map comes out turned or mirrored, use the buttons under it. Sound tells distances, not directions.
 
 Play `Click test` to check: at the listening point you should hear one click, not two.
@@ -103,7 +102,7 @@ In the app, tap **Host on this iPhone**. No Mac has to run RoomSync then: laptop
 
 - Music: Spotify or another music app on the iPhone (**Play music from this iPhone**), files from the iPhone, or Spotify in a Chrome tab that a laptop shares.
 - Not on an iPhone host: movie files.
-- Use normal Wi-Fi or the iPhone's own hotspot, and keep the app open. A Mac with the RoomSync app finds the room by itself. It tries to go on while the iPhone is locked, but iOS decides.
+- Use normal Wi-Fi, and keep the app open. It tries to go on while the iPhone is locked, but iOS decides.
 
 The app contains the same server as the Mac (`phone-host.js` starts it, in Node.js for iOS). The app sends it `start`, `stop` and `wake` as lines of JSON through a pipe.
 
@@ -114,7 +113,7 @@ The app contains the same server as the Mac (`phone-host.js` starts it, in Node.
 3. For the place on the map as well: allow the microphone on at least three laptops (**Tune the room**). This takes three laptops.
 4. Press **Tune the room to this spot**. The laptops chirp; then RoomSync checks the result and shows how far apart they arrive. Moved the phone? Tune again.
 
-Keep the phone's screen on while it measures. Any laptop can do this too: open it in the device list and choose **Used as: Listening spot**.
+Keep the phone's screen on while it measures. Any laptop can do this too: **Use as listening spot** in the list.
 
 ## Bluetooth speakers and TVs
 

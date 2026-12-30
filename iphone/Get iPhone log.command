@@ -21,6 +21,7 @@ if [ -z "$DEV" ]; then echo "  No iPhone found. Connect it with the cable, unloc
   echo; echo "== files in the app"
   xcrun devicectl device info files --device "$DEV" --domain-type appDataContainer --domain-identifier "$APP" --subdirectory "Library/Application Support/RoomSync" 2>&1 | tail -25
   one "$APP" "Library/Application Support/RoomSync/diag.log" diag.log
+  one "$APP" "Library/Application Support/RoomSync/diag.previous.log" diag.previous.log
   one "$APP" "Library/Application Support/RoomSync/state.json" state.json
   one "$APP" "Library/Caches/app.log" app.log
   one "$APP.broadcast" "Library/Caches/broadcast.log" broadcast.log

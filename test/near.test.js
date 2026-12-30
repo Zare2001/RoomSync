@@ -231,6 +231,9 @@ test('walking keeps the room silent until done, music or a long pause', async ()
   await sleep(70); assert.equal(r.calib.walk, false);
   await hold('phone', 'jbl'); assert.equal(r.calib.walk, true);
   r.beforeMusic(); assert.equal(r.calib.walk, false);
+  await hold('phone', 'jbl'); assert.equal(r.calib.walk, true);
+  r.handle(at('phone'), { t: 'live', action: 'start', source: 'tab' }); assert.equal(r.calib.walk, false); // Play my Spotify, without Done
+  r.live.stop();
   r.handle(at('phone'), { t: 'calib', action: 'near', id: 'nobody' }); assert.equal(r.run, null);
   r.handle(at('phone'), { t: 'calib', action: 'near', id: 'phone' }); assert.equal(r.run, null); // plays nothing
   await r.close();

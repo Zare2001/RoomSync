@@ -123,11 +123,15 @@ function answers(port) {
   });
 }
 
-/** Small log in the data folder; starts afresh when it gets long. */
+/** Small log in the data folder; starts afresh when it gets long, and keeps the one before. */
 function diary(file) {
+  let queue = Promise.resolve();
   return (line) => {
-    fs.stat(file, (e, st) => {
-      (st?.size > 256 * 1024 ? fs.writeFile : fs.appendFile)(file, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 }, () => {});
-    });
+    const text = `${new Date().toISOString()} ${line}\n`;
+    queue = queue.then(async () => {
+      const st = await fs.promises.stat(file).catch(() => null);
+      if (st?.size > 512 * 1024) await fs.promises.rename(file, file.replace(/\.log$/, '.previous.log'));
+      await fs.promises.appendFile(file, text, { mode: 0o600 });
+    }).catch(() => {});
   };
 }
