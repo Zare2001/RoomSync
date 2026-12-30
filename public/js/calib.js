@@ -21,12 +21,14 @@ export class Calibrator {
     this.refused = false; // people said no
     this.error = null;   // plain text reason after enableMic() gave false or run() gave nothing
     this.running = false;
-    this._cancelled = false;
+    this._turn = 0; // goes up when what is going on has to stop
     this._modules = new WeakSet();
   }
 
   /** Asks for the microphone. False (with this.error set) if that is not possible. */
-  async enableMic() {
+  enableMic() { return this._opening ||= this._open().finally(() => { this._opening = null; }); }
+
+  async _open() {
     if (this.stream?.getAudioTracks().some((t) => t.readyState === 'live')) return true;
     this.error = null; this.refused = false;
     if (!globalThis.navigator?.mediaDevices?.getUserMedia) {
@@ -37,7 +39,6 @@ export class Calibrator {
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: PLAIN });
       await this._preferBuiltIn();
-      this.session = Math.random().toString(36).slice(2, 10); // a microphone that opens again may be late by another amount
       const track = this.stream.getAudioTracks()[0], tell = () => this.onmic?.(track.readyState === 'live' && !track.muted);
       for (const e of ['ended', 'mute', 'unmute']) track.addEventListener(e, tell); // a phone call, or the phone's own rules
       return true;
@@ -96,22 +97,21 @@ export class Calibrator {
     setSession('playback');
   }
 
-  cancel() { this._cancelled = true; }
+  cancel() { this._turn++; }
 
   /** For a laptop without a microphone, when another device listens. */
-  async _playOnly({ order, rounds, t0, slotMs, delays, gains }, myId, lead = LEAD_MS) {
-    this._cancelled = false;
-    const ctx = this.engine.ctx, sounds = [], late = delays?.[myId] || 0;
+  async _playOnly({ order, rounds, t0, slotMs }, myId, lead = LEAD_MS) {
+    const turn = this._turn, ctx = this.engine.ctx, sounds = [];
     if (!ctx) return;
     const chirp = makeChirp(ctx.sampleRate);
     for (let k = 0; k < order.length * rounds; k++) {
       if (order[k % order.length] !== myId) continue;
-      const start = t0 + k * slotMs + late;
+      const start = t0 + k * slotMs;
       for (;;) {
-        if (this._cancelled) { for (const s of sounds) { try { s.source.stop(); } catch { /* over */ } } return; }
+        if (turn !== this._turn) { for (const s of sounds) { try { s.source.stop(); } catch { /* over */ } } return; }
         const left = start - this.clock.toShared(performance.now());
         if (left < 0) break;
-        const s = left < lead && this.engine.playBufferAtShared(chirp, start, CHIRP_GAIN * (gains?.[myId] ?? 1));
+        const s = left < lead && this.engine.playBufferAtShared(chirp, start, CHIRP_GAIN);
         if (s) { sounds.push(s); break; }
         await sleep(Math.max(10, Math.min(200, left - lead)));
       }
@@ -120,19 +120,20 @@ export class Calibrator {
 
   /**
    * Returns [{deviceId, round, at (s in our recording), late (ms after its planned moment), snr, drr, echoes}]; chirps not
-   * heard are left out. expect[id] +- radius = how late (ms) each one is looked for. far: our sound comes out of a
+   * heard are left out. expect[id] +- radius[id] = how late (ms) each one is looked for. far: our sound comes out of a
    * speaker elsewhere.
    */
-  async run({ order, rounds, t0, slotMs, delays, gains, expect, radius = SEARCH_MS }, myId, { listen = true, keep = false, far = false } = {}) {
+  async run({ order, rounds, t0, slotMs, expect, radius }, myId, { listen = true, keep = false, far = false } = {}) {
     const lead = LEAD_MS + (this.engine.outputMs > 100 ? this.engine.outputMs : 0);
     const rest = far && order.includes(myId) && this.engine.ctx ? this._keepAwake(this.engine.ctx) : null;
     if (!listen) {
-      try { await this._playOnly({ order, rounds, t0, slotMs, delays, gains }, myId, lead); if (rest) await sleep(lead + slotMs); } finally { rest?.(); }
+      try { await this._playOnly({ order, rounds, t0, slotMs }, myId, lead); if (rest) await sleep(lead + slotMs); } finally { rest?.(); }
       return [];
     }
-    if (this.running) { rest?.(); return []; }
-    this.running = true;
-    this._cancelled = false;
+    const turn = this._turn;
+    while (this.running && this.running !== turn + 1) await sleep(20); // the one before is just being stopped
+    if (this.running || turn !== this._turn) { rest?.(); return []; }
+    this.running = turn + 1;
     let nodes = [], playing = [], unplug = null;
     try {
       if (!(await this.enableMic())) return [];
@@ -164,18 +165,17 @@ export class Calibrator {
         slots.push({ deviceId: order[k % order.length], round: Math.floor(k / order.length), start: t0 + k * slotMs });
       }
       const chirp = makeChirp(ctx.sampleRate);
-      const late = delays?.[myId] || 0; // a check run plays with the delays that the music gets
-      const mine = slots.filter((s) => s.deviceId === myId).map((s) => ({ start: s.start + late }));
-      const end = t0 + slots.length * slotMs + 100 + (radius > SEARCH_MS ? 0 : Math.max(0, ...Object.values(expect || {}))); // a wide search fits within its slot
+      const mine = slots.filter((s) => s.deviceId === myId).map((s) => ({ start: s.start }));
+      const end = t0 + slots.length * slotMs + 100;
       const offsets = []; // ctx seconds minus local seconds; rough, only to place the search windows
       for (;;) {
         const perf = performance.now(), shared = this.clock.toShared(perf);
-        if (this._cancelled) return [];
+        if (turn !== this._turn) return [];
         offsets.push(ctx.currentTime - perf / 1000);
         while (mine.length && mine[0].start - shared < lead) {
           const s = mine[0];
           // null = the engine is not ready yet: try again until the slot has begun.
-          const sound = s.start > shared && this.engine.playBufferAtShared(chirp, s.start, CHIRP_GAIN * (gains?.[myId] ?? 1));
+          const sound = s.start > shared && this.engine.playBufferAtShared(chirp, s.start, CHIRP_GAIN);
           if (sound) playing.push(sound);
           else if (s.start > shared) break;
           mine.shift();
@@ -201,13 +201,13 @@ export class Calibrator {
       for (const id of new Set(order)) {
         const theirs = slots.filter((s) => s.deviceId === id);
         const expected = theirs.map((s) => (this.clock.toLocal(s.start + (expect?.[id] || 0)) / 1000 + offset) * rate - origin);
-        detectRounds(rec, rate, expected, (radius / 1000) * rate).forEach(({ at, snr, drr, echoes, level }, i) => {
+        detectRounds(rec, rate, expected, ((radius?.[id] ?? SEARCH_MS) / 1000) * rate).forEach(({ at, snr, drr, echoes, level }, i) => {
           if (at === null) return;
           const shared = this.engine.sharedAtFrame((origin + at) / rate);
           heard.push({ deviceId: id, round: theirs[i].round, at: at / rate, late: shared === null ? null : shared - theirs[i].start, snr, drr, echoes, level });
         });
         await sleep(0); // keep the page responsive
-        if (this._cancelled) return [];
+        if (turn !== this._turn) return [];
       }
       return heard;
     } catch (e) {

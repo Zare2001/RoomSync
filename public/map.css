@@ -83,6 +83,14 @@
 .map .stand{fill:none;stroke:var(--map-ink);stroke-width:3;stroke-linecap:round}
 .map .beam{opacity:.95;pointer-events:none}
 
+/* where devices should go */
+.map .goals{pointer-events:none}
+.map .goal .here{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:var(--accent);stroke-width:2.6;stroke-dasharray:6 5}
+.map .goal .way{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.map .goal .done{display:none;fill:none;stroke:var(--accent);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.map .goal.there .here{stroke-dasharray:none}
+.map .goal.there .done{display:inline}
+
 /* 8D */
 .map .orbit{pointer-events:none}
 .map .orbit-path{fill:none;stroke:var(--map-ink);stroke-width:1;stroke-dasharray:2 5;opacity:.5}

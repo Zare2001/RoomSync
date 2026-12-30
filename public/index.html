@@ -131,11 +131,9 @@
     <div class="ear-btns">
       <button id="earMic" type="button" class="btn-spot">Allow microphone</button>
       <button id="earTune" type="button" class="btn-spot">Tune the room to this spot</button>
-      <button id="earCheck" type="button" class="btn">Check again</button>
       <button id="earStop" type="button" class="btn">Play music here</button>
     </div>
     <p id="earHint" class="fine"></p>
-    <details id="earMore" class="fold"><summary>When each device arrives here</summary><ul id="earList" class="ear-list" aria-label="When each device arrives here"></ul></details>
   </section>
 
   <div id="dim" class="dim" hidden><p id="dimText"></p><p>Tap to wake</p></div>
@@ -330,12 +328,20 @@
       <p id="seats" class="fine seats" role="status"></p>
     </div>
     <div id="map" class="map"></div>
+    <div id="best" class="best" role="group" aria-labelledby="bestH" hidden>
+      <div class="pane-head"><h3 id="bestH">Best places</h3><button id="bestClose" type="button" class="btn btn-text">Close</button></div>
+      <p id="bestSay" class="fine"></p>
+      <ul id="bestList" class="best-list"></ul>
+      <button id="bestGo" type="button" class="btn btn-main"></button>
+      <p id="bestHint" class="fine"></p>
+    </div>
     <div class="map-tools">
       <div class="mapturn" role="group" aria-label="Turn or mirror the whole map">
         <button id="mapLeft" type="button" class="btn-icon" aria-label="Turn the map to the left" title="Turn the map to the left"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button>
         <button id="mapRight" type="button" class="btn-icon" aria-label="Turn the map to the right" title="Turn the map to the right"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
         <button id="mapMirror" type="button" class="btn-icon" aria-label="Mirror the map" title="Swap left and right"><svg class="i" aria-hidden="true"><use href="#i-mirror"/></svg></button>
       </div>
+      <button id="bestBtn" type="button" class="btn" aria-expanded="false" aria-controls="best">Best places</button>
       <div class="face">
         <button id="faceScreen" type="button" class="btn">Face the screen</button>
         <button id="screenReset" type="button" class="btn" title="Put the screen between the two devices in front" hidden>Centre the screen</button>
@@ -354,6 +360,7 @@
     <section class="dev-pane" aria-labelledby="lapH">
       <div class="pane-head"><h2 id="lapH">Devices</h2><button id="testBtn" type="button" class="btn btn-text">Test speakers</button></div>
       <p id="testNow" class="test-now" role="status"></p>
+      <label class="master"><span>All devices</span><output></output><input type="range" min="0" max="100" step="1" value="100" aria-label="Volume of all devices"></label>
       <ul id="devices" class="devices"></ul>
       <p id="alone" class="alone" hidden>Only this device is here. <button type="button" class="link" data-open="inviteBtn">Add another one</button></p>
     </section>
@@ -363,27 +370,13 @@
       <button id="calToggle" type="button" class="btn btn-main" aria-expanded="false" aria-controls="calBody">Set up</button>
       <div id="calBody" hidden>
         <div id="calSetup" class="stack">
-          <div id="near" class="stack" hidden>
-            <ol class="steps">
-              <li>Take one phone or laptop as the microphone.</li>
-              <li>Hold it right next to a speaker and press Measure on it.</li>
-              <li>Walk to the next one. The music waits until you press Done.</li>
-            </ol>
-            <ul id="nearList" class="near-list"></ul>
-            <p id="nearSay" class="fine" role="status"></p>
-            <button id="nearDone" type="button" class="btn btn-main" hidden>Done</button>
-            <p class="fine">On the map, put each device where its speaker stands. A speaker that was connected again must be measured again, together with one other.</p>
-            <p class="fine">Quicker for one spot: put a phone where you sit and set it to “Listening spot”. It measures all speakers at once.</p>
-          </div>
           <ol class="steps">
             <li>Make the room quiet.</li>
             <li>Set each device to about 60% volume.</li>
-            <li>Every device below needs its microphone. It asks for that when it joins.</li>
           </ol>
           <ul id="micList" class="mics"></ul>
           <button id="micBtn" type="button" class="btn">Allow microphone here</button>
-          <button id="calStart" type="button" class="btn btn-main">Start measuring</button>
-          <button id="calCheck" type="button" class="btn" hidden>Check the listening spot</button>
+          <button id="calStart" type="button" class="btn btn-main">Start</button>
           <p id="calWhy" class="fine"></p>
         </div>
         <div id="calRun" class="stack" hidden>
@@ -396,7 +389,6 @@
         <summary>Last result and options</summary>
         <div class="fold-body">
           <p id="calLast" class="fine"></p>
-          <ul id="spotList" class="ear-list" aria-label="Arrival at the listening spot"></ul>
           <label class="switch"><span>Match loudness<small>No device drowns out another</small></span><input id="matchLevels" type="checkbox" role="switch" checked></label>
           <p class="fine">Does a device play through a Bluetooth speaker or a TV? Turn on “Bluetooth speaker or TV” for it, then tune again.</p>
           <details id="echoes" class="echoes" hidden>
@@ -430,6 +422,7 @@
 
   <div id="volPop" class="pop vol-pop" role="dialog" aria-labelledby="volH" hidden>
     <h2 id="volH">Volumes</h2>
+    <label class="master"><span>All devices</span><output></output><input type="range" min="0" max="100" step="1" value="100" aria-label="Volume of all devices"></label>
     <ul id="volList" class="vol-list"></ul>
     <p id="volNone" class="fine" hidden>No device plays yet. Join on a laptop and choose Speaker.</p>
   </div>

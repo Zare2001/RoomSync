@@ -149,6 +149,7 @@ export class RoomMap {
     this.gScene = el('g', { class: 'scene' }, this.svg);
     this.cone = el('path', { class: 'cone', fill: 'url(#coneFade)' }, this.gScene);
     this.gLinks = el('g', { class: 'links' }, this.svg);
+    this.gGoals = el('g', { class: 'goals' }, this.svg); this.goals = [];
     this.guides = [0, 1].map(() => el('line', { class: 'guide', visibility: 'hidden' }, this.svg));
     this.gTokens = el('g', {}, this.svg);
     this.gOrbit = el('g', { class: 'orbit', visibility: 'hidden' }, this.svg);
@@ -170,12 +171,14 @@ export class RoomMap {
     this.svg.addEventListener('pointerleave', () => this.setChip(this.probe, ''));
   }
 
-  update({ devices, room, myId, chirpId, earName = '' }) {
+  /** goals: [{id, x, y, name}], where devices should go. */
+  update({ devices, room, myId, chirpId, earName = '', goals = [] }) {
+    this.goals = goals;
     this.earName = earName;
     this.devices = devices; this.room = room; this.movie = room.scene === 'movie';
     this.root.classList.toggle('movie', this.movie);
     // Only shown when it does something: the sound is made for it, circles around it, or a phone lies there.
-    this.spotOn = this.movie || room.mode === 'spot' || room.effect === '8d' || !!earName;
+    this.spotOn = this.movie || room.mode === 'spot' || room.effect === '8d' || !!earName || goals.length > 0;
     // While the handle is held, the hand is right and the echoed state is late.
     if (!this.turning) this.facing = wrap(+room.facing || 0); this.myId = myId; this.chirpId = chirpId;
     this.online = devices.filter(d => d.online);
@@ -193,6 +196,7 @@ export class RoomMap {
     this.drawFrame(W, H);
     this.roles = roles(this.online, { ...r, facing: this.facing });
     this.drawTokens();
+    this.drawGoals();
     this.drawView();
     this.drawHelp();
     this.drawLabels();
@@ -399,6 +403,22 @@ export class RoomMap {
       if (this.hover === t) this.hover = null; if (this.dragging === t) this.dragging = this.snapped = null; if (this.keyed === t) this.keyed = null;
       t.g.remove(); t.chip.g.remove(); t.glow?.remove(); this.tokens.delete(key);
     }
+  }
+
+  /** A dashed ring where a device should go, and an arrow from where it is. */
+  drawGoals() {
+    while (this.gGoals.childElementCount > this.goals.length) this.gGoals.lastChild.remove();
+    while (this.gGoals.childElementCount < this.goals.length) { const g = el('g', { class: 'goal' }, this.gGoals); el('path', { class: 'way' }, g); el('circle', { class: 'here' }, g); el('path', { class: 'done', d: 'M-7 0l5 5 9-10' }, g); }
+    this.goals.forEach((q, i) => {
+      const g = this.gGoals.children[i], [way, here, done] = g.children, [x, y] = this.px(q), t = this.tokens.get('device:' + q.id), r = 27 * this.size;
+      const off = t ? Math.hypot(t.x - x, t.y - y) : 0, there = !t || off < r * .7;
+      g.classList.toggle('there', there);
+      here.setAttribute('cx', x.toFixed(1)); here.setAttribute('cy', y.toFixed(1)); here.setAttribute('r', r.toFixed(1));
+      done.setAttribute('transform', `translate(${(x + r * .75).toFixed(1)} ${(y - r * .75).toFixed(1)})`);
+      if (there || off < r * 1.9) { way.setAttribute('d', ''); return; }
+      const ux = (x - t.x) / off, uy = (y - t.y) / off, ax = t.x + ux * 26 * this.size, ay = t.y + uy * 26 * this.size, bx = x - ux * (r + 3), by = y - uy * (r + 3);
+      way.setAttribute('d', `M${ax.toFixed(1)} ${ay.toFixed(1)}L${bx.toFixed(1)} ${by.toFixed(1)}m${(-ux * 9 - uy * 6).toFixed(1)} ${(-uy * 9 + ux * 6).toFixed(1)}L${bx.toFixed(1)} ${by.toFixed(1)}l${(-ux * 9 + uy * 6).toFixed(1)} ${(-uy * 9 - ux * 6).toFixed(1)}`);
+    });
   }
 
   /** What helps while something moves: guide lines and one line of numbers. */

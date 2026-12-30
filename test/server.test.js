@@ -89,7 +89,9 @@ test('three devices: welcome, clock, defaults, edits, clamping, junk', async (t)
   const c = await join('c');
   assert.ok(Array.isArray(a.welcome.urls));
   await a.until(() => a.state.devices.length === 3);
-  assert.deepEqual(a.state.room, { w: 5, h: 4, mode: 'spot', listen: { x: 2.5, y: 2 }, scene: 'party', facing: 0, effect: 'none', orbitS: 12, surround: 0.7, lipSync: 0, matchLevels: true, screen: null });
+  assert.deepEqual(a.state.room, { w: 5, h: 4, mode: 'spot', listen: { x: 2.5, y: 2 }, scene: 'party', facing: 0, effect: 'none', orbitS: 12, surround: 0.7, lipSync: 0, matchLevels: true, screen: null, volume: 1 });
+  a.send('room', { patch: { volume: 0.35 } }); await a.until(() => a.state.room.volume === 0.35);
+  a.send('room', { patch: { volume: 7 } }); await a.until(() => a.state.room.volume === 1);
   assert.equal(new Set(a.state.devices.map((d) => `${d.x},${d.y}`)).size, 3);
 
   a.send('ping', { c: 12.5 });
@@ -303,7 +305,7 @@ test('calibration: success is applied, junk filtered, reflections passed on', as
   const acoustics = { pairs: [{ from: 'a', to: 'b', drr: 3, echoes: [{ ms: 4, db: -6 }] }], strongest: null, notes: ['Hard wall.'] };
   const solveCalibration = (x) => {
     input = x;
-    return { ok: true, message: 'Done.', trims: { a: 4, b: 0, zz: 1 }, distances: { 'a|b': 2 }, positions: { a: { x: 1, y: 99 } }, quality: 0.9, acoustics };
+    return { ok: true, message: 'Done.', trims: { a: 4, b: 0, zz: 1 }, distances: { 'a|b': 2 }, positions: { a: { x: 1, y: 2 } }, quality: 0.9, acoustics };
   };
   const { join } = await boot(t, { roomOptions: { ...fastCalib, calibGraceMs: 5000 }, loadCalibMath: async () => ({ solveCalibration }) });
   const [a, b] = [await join('a'), await join('b')];
@@ -316,7 +318,7 @@ test('calibration: success is applied, junk filtered, reflections passed on', as
   a.send('calibResult', { runId: run.runId, slots: [{ ...first, drr: 1e9, echoes }, { ...first, at: 99 }, ...rest, { deviceId: 'a', round: 77, at: 1 }] });
   b.send('calibResult', { runId: run.runId, slots: slotsFor(run) });
   const done = await a.msg('calibDone');
-  assert.deepEqual([done.ok, done.runId, done.message], [true, run.runId, 'Done.']);
+  assert.deepEqual([done.ok, done.runId, done.message], [true, run.runId, 'All 2 devices are in sync.']);
   assert.deepEqual(done.results.acoustics, acoustics);
   assert.deepEqual([input.results.a.length, input.results.b.length], [4, 6]);
   const far = { ms: 1000, db: -120 };
@@ -324,13 +326,14 @@ test('calibration: success is applied, junk filtered, reflections passed on', as
   await a.until(() => !a.state.calib.running && a.state.calib.last?.ok);
   assert.deepEqual(a.state.calib.last.acoustics, acoustics);
   const d = a.state.devices[0];
-  assert.deepEqual([d.trim, d.x, d.y], [4, 1, 4]);
+  assert.deepEqual([d.trim, d.x, d.y], [4, 1, 2]);
 });
 
 test('calibration: too few mics, missing results, unsolved, solver crash, cancel', async (t) => {
   let mode = 'unsolved';
-  const solveCalibration = () => { if (mode === 'crash') throw new Error('boom'); return { ok: false, message: 'Too noisy.' }; };
-  const { join } = await boot(t, { roomOptions: fastCalib, loadCalibMath: async () => ({ solveCalibration }) });
+  const solveCalibration = () => { if (mode === 'crash') throw new Error('boom'); return { ok: false }; };
+  const solveRound = () => ({ trims: {}, missing: [], positions: null, levels: null, off: null });
+  const { join } = await boot(t, { roomOptions: fastCalib, loadCalibMath: async () => ({ solveCalibration, solveRound }) });
   const clients = [await join('a'), await join('b'), await join('c')];
   const [a] = clients;
   const go = async (act) => {
@@ -341,14 +344,15 @@ test('calibration: too few mics, missing results, unsolved, solver crash, cancel
     assert.equal(done.ok, false);
     return done.message;
   };
-  assert.match(await go(), /microphone on a, b and c/);
+  assert.match(await go(), /Allow the microphone on one laptop/);
   await micsOn(clients);
   const reply = (n) => (run) => clients.slice(0, n).forEach((c) => c.send('calibResult', { runId: run.runId, slots: slotsFor(run) }));
-  assert.match(await go(reply(1)), /No recording came from b and c/);
-  assert.match(await go(reply(2)), /Too noisy\. No recording came from c/);
+  assert.match(await go(reply(0)), /a, b and c heard nothing/);
+  assert.match(await go(reply(2)), /not heard clearly: a, b and c/);
+  assert.match(await go(reply(3)), /Nothing was changed/);
   mode = 'crash';
   t.mock.method(console, 'error', () => {});
-  assert.match(await go(reply(3)), /could not be measured/);
+  assert.match(await go(reply(3)), /Nothing was changed/);
   assert.match(await go(() => a.send('calib', { action: 'cancel' })), /cancelled/);
   await a.until(() => a.state.calib.last?.message.includes('cancelled'));
   assert.equal(a.state.calib.last.acoustics, null);

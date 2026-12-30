@@ -197,6 +197,11 @@ details[open]>summary::after{rotate:-135deg;margin-bottom:-4px}
 .tip-app{color:var(--text);font-weight:600}
 .pop-theme{padding:10px;border-radius:30px}
 .vol-pop h2{margin-bottom:14px}
+.master{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;font-weight:600;padding:8px 12px 4px;margin:2px 0 8px;border-radius:var(--radius-m);background:var(--raised)}
+.master[hidden]{display:none}
+.master output{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.master input{grid-column:1/3}
+.vol-pop .master{margin-bottom:14px}
 .vol-list{display:grid;gap:10px}
 .vol-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;font-weight:600}
 .vol-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -280,6 +285,14 @@ details[open]>summary::after{rotate:-135deg;margin-bottom:-4px}
 
 /* map: drawn by map.js, styled in map.css */
 .map{flex:1;min-height:200px;position:relative}
+.best{display:grid;gap:8px;align-content:start;padding:10px 14px 12px;border-radius:var(--radius-m);background:var(--raised);flex:none;max-height:52%;overflow:auto}
+.best .pane-head{margin:0;min-height:0}.best h3{margin:0;font-size:16px}.best p{margin:0}
+.best-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px 14px;margin:0;padding:0;list-style:none}
+.best-list li{display:grid;min-width:0;padding:0;border:0;line-height:1.3}
+.best-list b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.best-list small{color:var(--muted);font-size:13px}
+.best-list .there b::after{content:" ✓";color:var(--accent)}
+.room[data-best=true] :is(.room-bar,.face,#bestBtn){display:none}
 @keyframes chirp{to{opacity:.2}}
 
 /* devices */
@@ -344,10 +357,6 @@ input.dev-name:focus{border-color:var(--edge)!important;background:var(--raised)
 .cal-now{font-size:18px;font-weight:700;line-height:1.3;min-height:47px}
 .calib>.fold{border:0;border-top:1px solid var(--line)}
 .calib .fold-body>.switch{width:100%}
-.ear-list{display:grid}
-.ear-list:empty{display:none}
-.ear-list li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:7px 0;font-size:14px;font-variant-numeric:tabular-nums}
-.ear-list span:first-child{overflow-wrap:anywhere}
 .echoes{font-size:13px}
 .echoes>*+*{margin-top:8px}
 #echoPairs li{padding:6px 0 2px}
@@ -420,12 +429,9 @@ input.dev-name:focus{border-color:var(--edge)!important;background:var(--raised)
 .headline[data-result=bad]{color:var(--bad)}
 .ear-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
 .ear-btns .btn-spot{grid-column:1/3}
-.ear:has(#earMic:not([hidden])) :is(#earTune,#earCheck){display:none}
+.ear:has(#earMic:not([hidden])) #earTune{display:none}
 .ear:has(#earMic:not([hidden])) #earStop{grid-column:1/3}
 .ear-btns .btn{min-height:50px;border-radius:25px;font-size:16px;padding-inline:8px}
-.ear-list,#earMore{text-align:left}
-.ear:not(:has(#earList li)) #earMore{display:none}
-#earMore{border:0;font-size:16px}
 .dim{position:fixed;inset:0;z-index:95;background:#000;color:#9b7a45;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:24px;cursor:pointer;-webkit-user-select:none;user-select:none}
 .dim p:first-child{font:700 clamp(38px,11.5vw,60px)/1.05 var(--display);letter-spacing:-.035em}
 .dim p:last-child{font-size:15px;color:#7d6a4a}
@@ -612,6 +618,7 @@ input.dev-name:focus{border-color:var(--edge)!important;background:var(--raised)
   #modes span{font-size:13px}
   .room .map{grid-area:map;min-height:0}
   .map-tools{grid-area:tools}
+  .best{grid-area:bar;max-height:none;z-index:2;padding:8px 10px}
   .map-tools .btn-text{padding-inline:8px;margin-left:-8px}
   .stage.big{display:grid;grid-template:"art play" minmax(0,1fr) "art acts" auto/min(42%,calc(100dvh - 90px)) minmax(0,1fr);gap:6px 28px;height:100%;padding-bottom:max(8px,calc(var(--foot) - 4px))}
   .stage.big .art{grid-area:art;min-height:0}
@@ -636,13 +643,3 @@ input.dev-name:focus{border-color:var(--edge)!important;background:var(--raised)
 /* nothing in the tuning card may be wider than the card */
 #calBody,#calSetup,#calRun{min-width:0;grid-template-columns:minmax(0,1fr)}
 #calSetup .btn,#calRun .btn{max-width:100%;white-space:normal}
-/* one speaker at a time */
-#calBody[data-near=true] #calSetup>:not(#near){display:none}
-#near{width:100%;gap:12px;grid-template-columns:minmax(0,1fr)}
-.near-list{display:grid}
-.near-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
-.near-list span{font-weight:600;overflow-wrap:anywhere;min-width:0}
-.near-list small{display:block;font-size:13px;font-weight:400;color:var(--muted)}
-.near-list small.ok{color:var(--good)}
-.near-list .btn{flex:none}
-#nearSay:empty,#near[data-walk=true] .steps{display:none}

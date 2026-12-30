@@ -27,6 +27,7 @@ const MAX_PATHS = 8;       // fitted jointly around the direct sound
 const MIN_GAP = 0.00007;   // s, paths closer than this are not told apart
 const MAX_DISTANCE = 30, MIN_DISTANCE = -0.3;
 const AGREE_MS = 1;
+const LOOSE_MS = 5;           // a Bluetooth speaker is not equally late every time
 
 /**
  * The chirp as a function of time, so that every sample rate gets the same sound.
@@ -405,6 +406,33 @@ function analyse(z, rate, noise) {
 
 const NOTHING = (snr = 0) => ({ at: null, snr, drr: null, echoes: [] });
 
+// -15 dB. Noise, speech and the diffuse echoes of the previous chirp stay below it, however loud. A clear flutter echo
+// between two bare walls does not: that one is a real copy of the chirp, and only its odd moment gives it away.
+const MIN_SHARE = 10 ** -1.5;
+
+/**
+ * Per lag: how much of all sound (1.5-9 kHz) in those 100 ms is our chirp, 0..1. Loudness alone cannot tell a soft laptop
+ * from somebody talking or from the last chirp still fading; this can.
+ */
+function shares(recording, rate, first, env) {
+  const lags = env.length, C = Math.round(CHIRP_SEC * rate), D = rate > 30000 ? 4 : 2; // the band fits in 1/D of the rate
+  let n = 1;
+  while (n < lags + C) n <<= 1;
+  const re = new Float64Array(n), im = new Float64Array(n), m = n / D, r = new Float64Array(m), q = new Float64Array(m), hz = rate / n;
+  re.set(recording.subarray(first, Math.min(recording.length, first + n - 1, first + lags + C)));
+  fft(re, im);
+  for (let i = Math.ceil(F_LOW / hz), to = Math.min(n / 2 - 1, Math.floor(F_HIGH / hz)); i <= to; i++) { r[i & (m - 1)] += re[i]; q[i & (m - 1)] -= im[i]; }
+  fft(r, q); // the band alone, back in time, one sample in D
+  const sum = new Float64Array(m + 1), out = new Float64Array(lags), chirp = (chirpSpectrum(rate, n).energy * n) / D;
+  for (let i = 0; i < m; i++) sum[i + 1] = sum[i] + r[i] * r[i] + q[i] * q[i];
+  const least = sum[m] * 1e-6 + 1e-30; // lost blocks are all zero
+  for (let i = 0; i < lags; i++) {
+    const a = Math.round(i / D);
+    out[i] = (env[i] * env[i] * chirp) / (sum[Math.min(m, a + Math.round(C / D))] - sum[a] + least);
+  }
+  return out;
+}
+
 /**
  * Finds the direct sound of the same speaker in several rounds. Rounds that look alike are lined up
  * and averaged first, so that they all settle on the same path and noise drops.
@@ -419,16 +447,17 @@ export function detectRounds(recording, rate, expectedStarts, radius) {
     const lags = Math.min(recording.length - 1, Math.ceil(expected + radius)) - first + 1;
     if (!(lags >= 8)) return { snr: 0 };
     const z = matchedFilter(recording, rate, first, lags);
+    const share = shares(recording, rate, first, z.env);
     let top = 0;
-    for (let i = 0; i < lags; i++) if (z.env[i] > z.env[top]) top = i;
+    for (let i = 0; i < lags; i++) if (share[i] > share[top]) top = i;
     const peak = z.env[top];
     if (!(peak > 0)) return { snr: 0 };
     // Noise from before the arrival when there is enough of it: after it there is only reverb.
     const quiet = top - Math.round(LOOKBACK * rate);
     const level = Math.max(middle(quiet > 0.05 * rate ? z.env.subarray(0, quiet) : z.env), peak * 1e-4);
-    return { expected, first, z, top, level, snr: 20 * Math.log10(peak / level) };
+    return { expected, first, z, top, level, snr: 20 * Math.log10(peak / level), clear: share[top] >= MIN_SHARE };
   });
-  const usable = found.filter((f) => f.snr >= MIN_SNR_DB);
+  const usable = found.filter((f) => f.snr >= MIN_SNR_DB && f.clear);
   const cut = (f, start) => {
     const out = { re: new Float64Array(size), im: new Float64Array(size) };
     for (let i = Math.max(0, -start); i < size && start + i < f.z.re.length; i++) {
@@ -468,7 +497,7 @@ export function detectRounds(recording, rate, expectedStarts, radius) {
     }
   }
   return found.map((f) => {
-    if (!(f.snr >= MIN_SNR_DB)) return NOTHING(f.snr);
+    if (!usable.includes(f)) return NOTHING(f.snr);
     if (!out.has(f)) out.set(f, answer(f, f.top - pre, 0, analyse(cut(f, f.top - pre), rate, f.level * RMS)));
     return out.get(f);
   });
@@ -511,12 +540,12 @@ const fail = (message, acoustics = noAcoustics()) =>
   ({ ok: false, message, trims: {}, distances: {}, positions: {}, quality: 0, acoustics });
 
 /** Largest group of values that agree; the earliest group on a tie (echoes only come late). */
-function agreeing(obs) {
+function agreeing(obs, width = AGREE_MS) {
   const s = [...obs].sort((a, b) => a.v - b.v);
   let best = [];
   for (let i = 0, j = 0; i < s.length; i++) {
     if (j < i) j = i;
-    while (j < s.length && s[j].v - s[i].v <= AGREE_MS) j++;
+    while (j < s.length && s[j].v - s[i].v <= width) j++;
     if (j - i > best.length) best = s.slice(i, j);
   }
   return s.length > 1 && best.length < 2 ? null : best;
@@ -550,11 +579,11 @@ function solveOffsets(n, edges) {
  * shifted, and speakers heard mostly before it no longer compare with those heard mostly after it. Such a step shows
  * between the same speakers in neighbouring rounds; it is found and taken out.
  */
-function mendSlips(raw, n, roundMs, slotMs) {
-  const all = raw.flat(), K = 1 + Math.max(-1, ...all.map((o) => Math.round(o.nominal / slotMs)));
+function mendSlips(raw, n, roundMs, slotMs, loose) {
+  const all = raw.flat(), steady = all.filter((o) => !loose.includes(o.id)), K = 1 + Math.max(-1, ...all.map((o) => Math.round(o.nominal / slotMs)));
   for (let pass = 0; pass < 3; pass++) {
     const v = new Array(K).fill(null);
-    for (const o of all) v[Math.round(o.nominal / slotMs)] = o.v;
+    for (const o of steady) v[Math.round(o.nominal / slotMs)] = o.v; // a Bluetooth speaker jumps by itself
     const step = v.map((x, k) => (k >= n && x !== null && v[k - n] !== null ? x - v[k - n] : null));
     const cost = (j, by) => step.reduce((sum, d, k) => sum + (d === null ? 0 : Math.min(3, Math.abs(d - (k - n < j && j <= k ? by : 0)))), 0);
     let best = { c: cost(-1, 0) - 0.8, j: -1, by: 0 };
@@ -570,18 +599,18 @@ function mendSlips(raw, n, roundMs, slotMs) {
 }
 
 /** One listener's recording: for each speaker {v (ms), snr, dev, drr, echoes} or null, slot times and clock rate removed. */
-function listenTo(mine, ids, order, slotMs) {
+function listenTo(mine, ids, order, slotMs, loose = []) {
   const raw = ids.map(() => []);
   for (const r of Array.isArray(mine) ? mine : []) {
     const s = ids.indexOf(r?.deviceId);
     if (s < 0 || !Number.isInteger(r.round) || r.round < 0 || !Number.isFinite(r.at)) continue;
     const nominal = (r.round * order.length + order.indexOf(ids[s])) * slotMs;
     raw[s].push({
-      nominal, v: r.at * 1000 - nominal, snr: num(r.snr), level: Number.isFinite(r.level) ? r.level : null, drr: Number.isFinite(r.drr) ? r.drr : null,
+      id: ids[s], nominal, v: r.at * 1000 - nominal, snr: num(r.snr), level: Number.isFinite(r.level) ? r.level : null, drr: Number.isFinite(r.drr) ? r.drr : null,
       echoes: (Array.isArray(r.echoes) ? r.echoes : []).filter((e) => Number.isFinite(e?.ms) && Number.isFinite(e?.db)).slice(0, 6),
     });
   }
-  mendSlips(raw, order.length, order.length * slotMs, slotMs);
+  mendSlips(raw, order.length, order.length * slotMs, slotMs, loose);
   // Sample clocks are off by up to ~100 ppm, which is 0.1-0.2 ms between slots. The same speaker
   // heard in different rounds shows the listener's rate. Implausible slopes are bad detections.
   const slopes = [];
@@ -599,7 +628,7 @@ function listenTo(mine, ids, order, slotMs) {
   }
   const rate = slopes.length ? middle(slopes) : 0;
   const heard = raw.map((o) => {
-    const good = agreeing(o.map((q) => ({ ...q, v: q.v - rate * q.nominal })));
+    const good = agreeing(o.map((q) => ({ ...q, v: q.v - rate * q.nominal })), loose.includes(o[0]?.id) ? LOOSE_MS : AGREE_MS);
     if (!good || !good.length) return null;
     const v = middle(good.map((g) => g.v)), drrs = good.map((g) => g.drr).filter((d) => d !== null);
     const levels = good.map((g) => g.level).filter((d) => d !== null);
@@ -612,31 +641,12 @@ function listenTo(mine, ids, order, slotMs) {
   return { heard, any: raw.some((o) => o.length) };
 }
 
-/** When the chirps of all speakers reach one listening device: {heard: {id: ms}, missing: [id]}. Only differences mean anything. */
-export function arrivals({ order, slots, slotMs }) {
-  const ids = [...new Set(order)], { heard } = listenTo(slots, ids, order, slotMs), out = { heard: {}, loud: {}, missing: [] };
-  ids.forEach((id, i) => {
-    const o = heard[i];
-    if (!o) { out.missing.push(id); return; }
-    out.heard[id] = o.v;
-    // How loud it is there: the direct sound and what the room adds to it.
-    if (o.level !== null) out.loud[id] = o.level + 10 * Math.log10(1 + 10 ** (-(o.drr ?? 40) / 10));
-  });
-  return out;
-}
-
-const MAX_CUT = 24; // dB
+const MAX_CUT = 9; // dB: one soft device must not silence the rest
 /** dB per laptop, <= 0, that brings all down to the quietest one. */
 function matched(ids, strength) {
   const low = Math.min(...strength), out = {};
   ids.forEach((id, i) => { out[id] = Math.max(-MAX_CUT, low - strength[i]); });
   return out;
-}
-
-/** Loudness correction from what was heard at the listening spot; distance is left to levelGains(). */
-export function spotLevels(devices, loud, listen) {
-  if (!devices.length || devices.some((d) => !Number.isFinite(loud[d.id]))) return null;
-  return matched(devices.map((d) => d.id), devices.map((d) => loud[d.id] + 20 * Math.log10(reach(d, listen))));
 }
 
 /** The same from the laptops hearing each other; their microphones may differ in sensitivity. */
@@ -654,49 +664,6 @@ function mutualLevels(ids, y, distances) {
     for (let i = 0; i < n; i++) src[i] = mean(eq.filter((e) => e.s === i).map((e) => e.v - mic[e.l]));
   }
   return matched(ids, src);
-}
-
-/**
- * Where a silent listening device is. arrive[id] = arrival (ms) with the speakers' own lateness removed, i.e.
- * distance/c plus one unknown constant. Needs three speakers with known places. Returns {x, y, rms (ms)} or null.
- */
-export function locate(speakers, arrive, room, near) {
-  const s = speakers.filter((d) => Number.isFinite(arrive[d.id]));
-  if (s.length < 3) return null;
-  const cost = (x, y) => {
-    const r = s.map((d) => arrive[d.id] - (Math.hypot(d.x - x, d.y - y) / SPEED) * 1000);
-    const m = r.reduce((p, q) => p + q, 0) / r.length;
-    return r.reduce((p, q) => p + (q - m) ** 2, 0) / r.length;
-  };
-  // Every valley of a grid, each followed down to its bottom. Three speakers can leave two answers.
-  const N = 40, w = room.w, h = room.h, g = [];
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) g.push(cost((i / N) * w, (j / N) * h));
-  const found = [];
-  for (let j = 0; j <= N; j++) {
-    for (let i = 0; i <= N; i++) {
-      const c = g[j * (N + 1) + i];
-      let low = true;
-      for (let v = -1; v <= 1 && low; v++) for (let u = -1; u <= 1; u++) {
-        if (i + u >= 0 && i + u <= N && j + v >= 0 && j + v <= N && g[(j + v) * (N + 1) + i + u] < c) { low = false; break; }
-      }
-      if (!low) continue;
-      let x = (i / N) * w, y = (j / N) * h, best = c;
-      for (let step = Math.max(w, h) / N; step > 0.0005;) {
-        let moved = false;
-        for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-          const X = clamp(x + u * step, 0, w), Y = clamp(y + v * step, 0, h), k = cost(X, Y);
-          if (k < best) { x = X; y = Y; best = k; moved = true; }
-        }
-        if (!moved) step /= 2;
-      }
-      found.push({ x, y, rms: Math.sqrt(best) });
-    }
-  }
-  const min = Math.min(...found.map((f) => f.rms));
-  const good = found.filter((f) => f.rms < min + 0.05);
-  const away = (f) => Math.hypot(f.x - near.x, f.y - near.y);
-  const p = good.reduce((a, b) => (away(b) < away(a) ? b : a));
-  return p.rms < 0.7 ? p : null; // more than that and the places or the sounds do not fit together
 }
 
 /**
@@ -969,68 +936,148 @@ function fitIn(pts, w, h, mayTurn) {
   return pts.map((v) => ({ x: clamp(v.x, 0, w), y: clamp(v.y, 0, h) }));
 }
 
+const OWN_SPREAD = 120;   // ms: laptops and phones with their own loudspeakers differ less than this, travel included
+const MOST_CUT = 9;       // dB: louder ones are turned down this far at most, so one soft device never silences the rest
+
 /**
- * Places of everything in the room, from whatever could listen: `order` chirped, `results` = recordings by device,
- * `listener` = a silent device. A laptop without microphone, or one that spoils the others' solution, is placed from
- * how the rest hear it. Returns {places: {id: {x, y}}, late: {id: ms}, misfit (ms), unplaced: [id], left: [id], base} or null.
- * The map's turn, mirror image and origin cannot be heard; they follow the current map as closely as possible.
+ * Everything from ONE round: everybody in `order` chirped, whoever has an entry in `results` listened (also a silent
+ * `listener`). Every recording has an unknown start, every device an unknown delay; all that was heard is explained at once
+ * by one delay per device. With three or more laptops that hear each other the places are found as well; otherwise the map
+ * is taken as it is drawn.
+ * devices: [{id, x, y, ext}], listener: {id, x, y} | null.
+ * Returns {trims: {id: ms}, late: {id: ms}, missing: [id], positions: {id: {x, y}} | null, levels: {id: dB} | null, off: ms}.
+ * trims are of those that were heard, the smallest is 0. off = how well it all fits.
  */
-export function solveRoom({ order, results, listener = null, slotMs, devices, room }) {
-  const ids = [...new Set(order)], mics = ids.filter((id) => results?.[id]?.length);
-  if (mics.length < 3) return null;
-  // Solved far away from any wall of the drawn room: whether it fits is a later question.
-  const OFF = 500, far = { ...room, w: 2 * OFF, h: 2 * OFF }, at = (id) => devices.find((d) => d.id === id);
-  const shifted = devices.map((d) => ({ ...d, x: num(d.x) + OFF, y: num(d.y) + OFF }));
-  const solve = (only) => {
-    const r = solveCalibration({ order, results, slotMs, devices: shifted, room: far, only });
-    return r.ok && !/could not be measured/.test(r.message) ? { ...r, only } : null;
-  };
-  const find = (known, arrive, near) => {
-    const xs = known.map((d) => d.x), ys = known.map((d) => d.y), x0 = Math.min(...xs) - 4, y0 = Math.min(...ys) - 4;
-    const box = { w: Math.max(...xs) + 4 - x0, h: Math.max(...ys) + 4 - y0 };
-    const p = locate(known.map((d) => ({ id: d.id, x: d.x - x0, y: d.y - y0 })), arrive, box, { x: num(near?.x) - x0, y: num(near?.y) - y0 });
-    if (!p) return null;
-    const q = { x: p.x + x0, y: p.y + y0 };
-    return { ...q, rms: p.rms, start: middle(known.map((d) => arrive[d.id] - (dist(d, q) / SPEED) * 1000)) };
-  };
-  const heardBy = {};
-  for (const m of [...mics, listener]) if (m && results?.[m]?.length) heardBy[m] = arrivals({ order, slots: results[m], slotMs }).heard;
-  const complete = (base) => {
-    if (!base) return null;
-    const places = {}, late = {};
-    for (const id of base.only) { places[id] = { x: base.positions[id].x - OFF, y: base.positions[id].y - OFF }; late[id] = -base.trims[id]; }
-    let fit = null;
-    if (listener && heardBy[listener]) {
-      const h = heardBy[listener], known = base.only.filter((id) => Number.isFinite(h[id])).map((id) => ({ id, ...places[id] }));
-      const p = find(known, Object.fromEntries(known.map((d) => [d.id, h[d.id] - late[d.id]])), room.listen);
-      if (p) { places[listener] = { x: p.x, y: p.y }; fit = p.rms; }
+export function solveRound({ order, results, slotMs, devices, listener = null, room }) {
+  const ids = devices.map((d) => d.id), n = ids.length, loose = devices.filter((d) => d.ext).map((d) => d.id);
+  const nodes = [...devices, ...(listener ? [listener] : [])], now = nodes.map((d) => ({ x: num(d.x), y: num(d.y) }));
+  const L = nodes.length, k = 1000 / SPEED, median = (v) => { const a = [...v].sort((p, q) => p - q), h = a.length >> 1; return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
+  let obs = [];
+  nodes.forEach((node, l) => {
+    if (!results[node.id]?.length) return;
+    const { heard } = listenTo(results[node.id], ids, order, slotMs, loose);
+    // Most loudspeakers of laptops and phones are about equally late. Whatever is impossibly far from them in time is not that
+    // device: too early, or late and soft. Late and loud is right: somebody forgot to say that it is a Bluetooth speaker.
+    const own = heard.map((o, s) => ({ v: o?.v, level: ids[s] === node.id ? 999 : o?.level ?? -999, s })).filter(({ v, s }) => v !== undefined && !devices[s].ext);
+    const near = (a) => own.filter((b) => Math.abs(a.v - b.v) <= OWN_SPREAD).length, top = Math.max(...own.filter((a) => a.level < 999).map((a) => a.level));
+    const sure = own.reduce((a, b) => (!a || near(b) > near(a) || (near(b) === near(a) && b.level > a.level) ? b : a), null);
+    heard.forEach((o, s) => {
+      if (!o) return;
+      const by = sure ? o.v - sure.v : 0;
+      if (devices[s].ext ? by < -OWN_SPREAD || by > slotMs : by < -OWN_SPREAD || (by > OWN_SPREAD && (o.level ?? 0) < top - 15 && s !== l)) return;
+      obs.push({ l, s, v: o.v, level: o.level, dev: o.dev });
+    });
+  });
+
+  // Only devices that are tied together by what somebody heard can be compared: the largest such group.
+  const tied = () => {
+    const g = Array.from({ length: L + n }, (_, i) => i);
+    for (let again = true; again;) {
+      again = false;
+      for (const { l, s } of obs) { const a = g[l], b = g[L + s], m = Math.min(a, b); if (a !== m || b !== m) { g[l] = g[L + s] = m; again = true; } }
     }
-    // The others: every placed microphone tells when it heard them, once its own clock is known from the solved ones.
-    const ears = [...base.only, listener].filter((m) => m && places[m] && heardBy[m]);
-    for (const id of ids.filter((v) => !places[v])) {
-      const arrive = {};
-      for (const m of ears) {
-        const h = heardBy[m], ref = base.only.filter((v) => v !== m && Number.isFinite(h[v]));
-        if (Number.isFinite(h[id]) && ref.length) arrive[m] = h[id] - middle(ref.map((v) => h[v] - late[v] - (dist(places[m], places[v]) / SPEED) * 1000));
+    const count = {};
+    obs.forEach((o) => { (count[g[L + o.s]] ??= new Set()).add(o.s); });
+    const best = Object.entries(count).sort((a, b) => b[1].size - a[1].size)[0];
+    return new Set(best ? best[1] : []);
+  };
+
+  const hears = (a, b) => obs.some((o) => o.l === a && o.s === b);
+  const base = [...Array(n).keys()].filter((a) => obs.some((o) => o.l === a) && [...Array(n).keys()].filter((b) => b !== a && hears(a, b) && hears(b, a)).length >= 2);
+  let free = base.length >= 3, fit = null;
+
+  const solve = (places) => {
+    // places = true: find them, held by the map only weakly. false: the map is right to within a metre.
+    const X = n + L, N = places ? X + 2 * L : X;
+    const sdOf = (o) => (o.l === o.s ? 0.4 : places ? 0.4 : o.l === n ? 0.2 : 3) * (devices[o.s].ext ? 2 : 1);
+    const step = (p) => {
+      const m = Array.from({ length: N }, () => new Float64Array(N + 1)); let cost = 0;
+      const add = (terms, r, w) => { for (const [i, a] of terms) { for (const [j, b] of terms) m[i][j] += w * a * b; m[i][N] += w * a * r; } };
+      for (const o of obs) {
+        const at = (i) => (places ? { x: p[X + 2 * i], y: p[X + 2 * i + 1] } : now[i]), a = at(o.l), b = at(o.s);
+        const d = o.l === o.s ? SELF_DISTANCE : Math.max(0.05, dist(a, b)), sd = sdOf(o);
+        const r = o.v - p[o.s] - k * d - p[n + o.l], q = Math.abs(r) / sd, w = Math.min(1, 2.5 / q) / sd ** 2, terms = [[o.s, 1], [n + o.l, 1]];
+        if (places && o.l !== o.s) {
+          const cx = (k * (a.x - b.x)) / d, cy = (k * (a.y - b.y)) / d;
+          terms.push([X + 2 * o.l, cx], [X + 2 * o.l + 1, cy], [X + 2 * o.s, -cx], [X + 2 * o.s + 1, -cy]);
+        }
+        add(terms, r, w); cost += q < 2.5 ? q * q : 5 * q - 6.25; o.r = r;
       }
-      const p = find(ears.filter((m) => m in arrive).map((m) => ({ id: m, ...places[m] })), arrive, at(id));
-      if (p) { places[id] = { x: p.x, y: p.y }; late[id] = p.start; }
+      for (let i = 0; i < X; i++) add([[i, 1]], -p[i], 1e-7);
+      if (places) for (let i = 0; i < L; i++) for (const [j, h] of [[0, now[i].x], [1, now[i].y]]) { const e = h - p[X + 2 * i + j]; add([[X + 2 * i + j, 1]], e, 0.25); cost += 0.25 * e * e; }
+      return { m, cost };
+    };
+    const run = (start) => {
+      const p = new Float64Array(N);
+      for (const o of obs) p[n + o.l] = o.v;
+      const put = (pts) => pts.forEach((q, i) => { p[X + 2 * i] = q.x; p[X + 2 * i + 1] = q.y; });
+      if (places) put(start);
+      let s = step(p);
+      for (let it = 0; it < 60; it++) {
+        const by = solveLinear(s.m.map((row) => Float64Array.from(row)));
+        if (!by || !by.every(Number.isFinite)) return null;
+        let a = 1, q, next;
+        for (;; a /= 2) { q = p.map((v, i) => v + a * by[i]); next = step(q); if (next.cost <= s.cost + 1e-9 || a < 0.01) break; }
+        const gain = s.cost - next.cost;
+        p.set(q); s = next;
+        if (places && (it % 10 === 9 || gain < 1e-7)) { // turned or mirrored it fits the same: closest to the map
+          put(overlay(now.map((_, i) => ({ x: p[X + 2 * i], y: p[X + 2 * i + 1] })), now)); s = step(p);
+        }
+        if (gain < 1e-7) break;
+      }
+      return { p, cost: s.cost, pts: places ? now.map((_, i) => ({ x: p[X + 2 * i], y: p[X + 2 * i + 1] })) : null };
+    };
+    let seed = 4711, best = null;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+    for (let t = 0; t < (places ? 10 : 1); t++) {
+      const f = run(now.map((q) => ({ x: q.x + rnd() * (t ? 8 : 0.01), y: q.y + rnd() * (t ? 8 : 0.01) })));
+      if (f && (!best || f.cost < best.cost - 0.5)) best = f;
     }
-    // How well does this explain everything that every microphone heard?
-    let sum = 0, count = 0;
-    for (const m of Object.keys(heardBy)) {
-      const r = ids.filter((v) => v !== m && Number.isFinite(heardBy[m][v])).map((v) => (places[m] && places[v] ? heardBy[m][v] - late[v] - (dist(places[m], places[v]) / SPEED) * 1000 : null));
-      const c = middle(r.filter((v) => v !== null).concat(r.some((v) => v !== null) ? [] : [0]));
-      for (const v of r) { sum += v === null ? 3 : Math.min(3, Math.abs(v - c)); count++; }
-    }
-    return { places, late, fit, base, misfit: sum / Math.max(1, count), unplaced: ids.filter((id) => !places[id]), left: mics.filter((id) => !base.only.includes(id)) };
+    if (best) step(best.p); // leaves the residuals in obs
+    return best;
   };
-  let best = complete(solve(mics));
-  if (mics.length > 3 && !(best?.misfit < 0.25)) {
-    for (const id of mics) {
-      const c = complete(solve(mics.filter((m) => m !== id)));
-      if (c && (!best || c.misfit < best.misfit * 0.7)) best = c;
+
+  let group = tied();
+  obs = obs.filter((o) => group.has(o.s));
+  if (obs.length) {
+    fit = solve(free);
+    // What does not fit was not a direct sound. Without it, once more.
+    const bad = (o) => Math.abs(o.r) > (free ? 4 : 25) * (devices[o.s].ext ? 2 : 1);
+    if (fit && obs.some(bad)) {
+      const rest = obs.filter((o) => !bad(o));
+      if (rest.length < obs.length * 0.6 && free) free = false; else obs = rest;
+      group = tied(); obs = obs.filter((o) => group.has(o.s));
+      fit = obs.length ? solve(free) : null;
     }
   }
-  return best;
+  const heard = ids.map((_, s) => s).filter((s) => group.has(s) && obs.some((o) => o.s === s)), missing = ids.filter((_, s) => !heard.includes(s));
+  if (!fit || !heard.length) return { trims: {}, late: {}, missing: [...ids], positions: null, levels: null, off: null };
+
+  const pts = free ? fitIn(fit.pts, room?.w > 0 ? room.w : 1000, room?.h > 0 ? room.h : 1000, true) : null, spot = (pts || now)[n];
+  // What the device on the listening spot heard itself is what counts there, so with it the sums must be exact.
+  const there = {};
+  if (listener) for (const o of obs) if (o.l === n) there[o.s] = o.v - fit.p[n + n] - k * dist(spot, (pts || now)[o.s]);
+  const e = (s) => there[s] ?? fit.p[s], last = Math.max(...heard.map(e)), own = heard.filter((s) => !devices[s].ext), usual = median((own.length ? own : heard).map(e));
+
+  // Loudness at one metre. A microphone right next to its own loudspeaker says nothing about it, so others have to.
+  const far = obs.filter((o) => o.l !== o.s && o.level !== null).map((o) => ({ ...o, v: o.level + 20 * Math.log10(Math.max(0.3, dist((fit.pts || now)[o.l], (fit.pts || now)[o.s]))) }));
+  const mean = (a) => a.reduce((p, q) => p + q, 0) / a.length, src = new Array(n).fill(0), mic = new Array(L).fill(0);
+  let levels = null;
+  const loud = heard.filter((s) => far.some((o) => o.s === s)), soft = heard.filter((s) => !loud.includes(s) && far.some((o) => o.l !== s)).map((s) => ids[s]); // soft: others listened, but only it heard itself
+  if (loud.length > 1 && loud.length + soft.length === heard.length) {
+    for (let t = 0; t < 300; t++) {
+      for (let l = 0; l < L; l++) { const v = far.filter((o) => o.l === l); if (v.length) mic[l] = mean(v.map((o) => o.v - src[o.s])); }
+      for (const s of loud) src[s] = mean(far.filter((o) => o.s === s).map((o) => o.v - mic[o.l]));
+    }
+    // The softest one that is not much softer than most sets the level.
+    const mid = median(loud.map((s) => src[s])), low = Math.min(...loud.map((s) => src[s]).filter((v) => v >= mid - MOST_CUT));
+    levels = Object.fromEntries(loud.map((s) => [ids[s], Math.min(0, Math.max(-MOST_CUT, low - src[s]))]));
+  }
+  const inside = listener ? obs.filter((o) => o.l === n) : obs.filter((o) => o.l !== o.s);
+  return {
+    trims: Object.fromEntries(heard.map((s) => [ids[s], last - e(s)])), late: Object.fromEntries(heard.map((s) => [ids[s], e(s) - usual])), missing,
+    positions: pts && Object.fromEntries(nodes.map((d, i) => [d.id, pts[i]]).filter(([id]) => !missing.includes(id))), levels, soft,
+    off: inside.length ? Math.sqrt(mean(inside.map((o) => o.r ** 2))) : null,
+  };
 }
+

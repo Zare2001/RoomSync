@@ -188,13 +188,12 @@ function onState(s) {
   if (s.room && (s.devices || []).filter(d => moved(d, s.room)).length > 1) tick('place');
   if (last?.ok) { tick('tune'); tick('place'); } // tuning also finds the places
   if (root.dataset.playing === 'true') tick('play');
-  const near = !running && $('calBody').dataset.near === 'true';
-  const head = near ? 'Some sound comes out of another speaker. Measure each speaker up close.' : running ? 'Listening. Keep the room quiet.' : last ? (last.ok ? 'The room is in tune.' : 'Tuning did not work.') : '';
+  const head = running ? 'Listening. Keep the room quiet.' : last ? (last.ok ? 'The room is in tune.' : last.partial ? 'Almost. Not everything was heard.' : 'Tuning did not work.') : '';
   put($('calHead'), head || TUNE_LEAD);
   $('calHead').dataset.result = running ? 'busy' : last ? (last.ok ? 'ok' : 'bad') : '';
-  put($('earHead'), running ? 'Keep quiet' : last ? (last.ok ? 'In tune' : 'Not in tune') : ''); $('earHead').hidden = !head; $('earHead').dataset.result = $('calHead').dataset.result;
+  put($('earHead'), running ? 'Keep quiet' : last ? (last.ok ? 'In tune' : last.partial ? 'Almost' : 'Not in tune') : ''); $('earHead').hidden = !head; $('earHead').dataset.result = $('calHead').dataset.result;
   $('ear').dataset.result = $('calHead').dataset.result;
-  document.querySelector('.calib').classList.toggle('tuned', !running && !near && !!last?.ok);
+  document.querySelector('.calib').classList.toggle('tuned', !running && !!last?.ok);
   labelTune();
   const key = last ? `${last.when}|${last.ok}` : '';
   if (key !== resultKey) { if (resultKey !== null && last) { haptic(last.ok ? 'success' : 'light'); dim(false); } resultKey = key; if (last && !last.ok) $('calMore').open = true; } // say why it failed

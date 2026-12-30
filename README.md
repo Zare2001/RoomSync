@@ -76,11 +76,16 @@ Sound needs about 3 ms per metre, so it cannot line up exactly everywhere at onc
 
 ## Tune the room
 
-Each laptop chirps a few times and listens to the others. RoomSync then knows the real delay, loudness and place of every device. It times the direct sound, not the reflections from the walls.
+One button, one round of about 10 to 25 seconds, always the same: with or without Bluetooth speakers, with or without a phone on the listening spot. Every device that plays chirps three times. The laptops listen, and so does the phone on the listening spot. RoomSync then knows the real delay, loudness and place of every device. It times the direct sound, not the reflections from the walls.
 
-1. Every device asks for its microphone when it joins. Choose **Allow on every visit**, then it asks only once. Press **Tune the room** on the right. Use the built-in speakers at about 60% volume.
-2. Keep the page in front on every laptop, keep the room quiet and start.
-3. If the map comes out turned or mirrored, use the buttons under it. Sound tells distances, not directions.
+1. Set every device to about 60% volume. On the map, put them roughly where they stand.
+2. Press **Tune the room**, then **Start**, and keep the room quiet. Keep the page in front on every device.
+3. A device that nobody heard is named. Turn it up and tune again. The others are in sync.
+4. If the map comes out turned or mirrored, use the buttons under it. Sound tells distances, not directions.
+
+One laptop with a microphone is enough. It asks for that when it joins; choose **Allow on every visit**, then it asks only once. With three or more, the places on the map are measured as well. Phones that play do not listen: an iPhone changes its own sound while its microphone is open.
+
+Reloaded a page, or connected a speaker again? Its delay can be different then, so tune again.
 
 Play `Click test` to check: at the listening point you should hear one click, not two.
 
@@ -110,10 +115,16 @@ The app contains the same server as the Mac (`phone-host.js` starts it, in Node.
 
 1. On the phone, on the same Wi-Fi, open the RoomSync app (or the same address in Safari), choose **Listening spot**, then join. It plays no music.
 2. Put it where your head will be. Allow its microphone.
-3. For the place on the map as well: allow the microphone on at least three laptops (**Tune the room**). This takes three laptops.
-4. Press **Tune the room to this spot**. The laptops chirp; then RoomSync checks the result and shows how far apart they arrive. Moved the phone? Tune again.
+3. Press **Tune the room to this spot**. This is the same single round, and what the phone hears counts most. Moved the phone? Tune again.
 
 Keep the phone's screen on while it measures. Any laptop can do this too: **Use as listening spot** in the list.
+
+## Best places for the devices
+
+1. Put a phone that plays nothing where you sit, and set it to **Listening spot**.
+2. Under the map, press **Best places**. Drag the phone on the map to where it lies and turn its arrow to where you look. Check **Room size**.
+3. Each device gets a ring on the map: all around you for music, or the places of a cinema in **Movie**. They stand equally far from you where the room allows it, and away from the walls. Put them there.
+4. Press **They are in place: tune now**. The phone measures all of them and lines them up.
 
 ## Bluetooth speakers and TVs
 
@@ -121,18 +132,15 @@ A Bluetooth speaker is often 0.1 to 0.3 seconds late, and a TV over AirPlay abou
 
 1. On the device that sends the sound, tap **This phone is** at the top and turn on **Bluetooth speaker or TV**. Or turn it on in the device list.
 2. On the map, put that device where its speaker stands.
-3. Measure, in one of two ways:
-   - **Whole room**: take one phone or laptop as the microphone. Under **Tune the room**, hold it right next to a speaker and press **Measure**. Do the same at every speaker, then press **Done**.
-   - **One spot**: put a phone where you sit and set it to **Listening spot**. It measures all speakers at once.
+3. Tune the room as always. Somebody else has to listen: a laptop that plays through its own speakers, or a phone on the listening spot.
 
-- The microphone can be on any device. Best is a phone or laptop that does not play through a Bluetooth speaker itself. Turn its volume up a little: it chirps along to compare.
-- With five phones on five speakers, walk around with one of them. For its own speaker, use a second phone, and measure one finished speaker with that second phone as well.
-- A speaker that was switched off and on again can have another delay. Measure it again, together with one other.
+- A speaker that was switched off and on again can have another delay. Tune again.
+- A TV that is more than a second late is not heard the first time. Tune once more: RoomSync then waits longer for it.
 - Some speakers change their delay while they play. RoomSync cannot follow that.
 
 ## Different volumes
 
-Each measurement also hears how loud every laptop is, whatever its volume setting, and turns the louder ones down to the quietest. Changed a laptop's volume keys? Measure again. If one is much quieter, turn that one up first. **Match loudness** switches this off.
+Each measurement also hears how loud every laptop is, whatever its volume setting, and turns the louder ones down, by 9 dB at most. Changed a laptop's volume keys? Measure again. If one is much quieter, turn that one up first. **Match loudness** switches this off.
 
 ## Light and dark
 

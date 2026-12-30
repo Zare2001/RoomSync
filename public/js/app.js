@@ -3,6 +3,7 @@ import { AudioEngine } from './engine.js';
 import { Calibrator } from './calib.js';
 import { TabCapture } from './capture.js';
 import { computeDelays, geometricDelays, levelGains, dist, SPEED } from './geom.js';
+import { bestPlaces, side } from './places.js';
 import { planFor, roles } from './spatial.js';
 import { ScenePanel } from './scene.js';
 import { RoomMap, bearing, paintHeat, paintRamp, el, ECHO_MS } from './map.js';
@@ -40,6 +41,7 @@ const APP = window.roomsyncApp || null;
 const tellApp = msg => { try { window.webkit?.messageHandlers?.roomsync?.postMessage(msg); } catch { /* a plain browser */ } };
 const IPAD = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PHONE = /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent);
+const SMALL = IPAD || PHONE || /Android/.test(navigator.userAgent); // its own sound changes while its microphone is open
 if (APP) document.documentElement.dataset.app = 'true';
 if (APP?.hosting) document.documentElement.dataset.hosting = 'true';
 // Shared by all tabs of this browser, so that the host can tell a second tab from another laptop.
@@ -77,7 +79,7 @@ function view() {
     return o;
   });
   const room = { ...state.room };
-  for (const f of ['w', 'h', 'mode', 'listen', 'scene', 'facing', 'effect', 'orbitS', 'surround', 'lipSync', 'matchLevels', 'screen']) room[f] = get(`r:${f}`, room[f]);
+  for (const f of ['w', 'h', 'mode', 'listen', 'scene', 'facing', 'effect', 'orbitS', 'surround', 'lipSync', 'matchLevels', 'screen', 'volume']) room[f] = get(`r:${f}`, room[f]);
   return { devices, room };
 }
 
@@ -185,7 +187,7 @@ function standDown(removed = false) {
 
 function setState(s) {
   state = s;
-  if (calibRun && s.calib && !s.calib.running) calibRun = null; // cancelled elsewhere
+  if (calibRun && s.calib && !s.calib.running) endRun(); // cancelled elsewhere
   applyAudio(); scheduleRender();
   for (const f of stateListeners) { try { f(s); } catch (e) { stateListeners.delete(f); console.warn(e); } } // a closed window
 }
@@ -206,9 +208,9 @@ function applyAudio() {
     const on = onlineOf(state.devices), room = soundRoom(state.room), l = state.live;
     const d = computeDelays(on, room)[myId];
     if (num(d)) engine.setDelay(d);
-    engine.setVolume(me.volume); engine.setChannel(me.channel);
+    engine.setVolume(me.volume * (state.room.volume ?? 1)); engine.setChannel(me.channel);
     // What this laptop plays of the whole: left, right, behind, or its share of the turning image.
-    const layout = l?.active ? l.layout || 'stereo' : 'stereo', key = JSON.stringify([on.map(x => [x.id, x.x, x.y]), room, layout]);
+    const layout = l?.active ? l.layout || 'stereo' : 'stereo', key = JSON.stringify([on.map(x => [x.id, x.x, x.y]), { ...room, volume: 1 }, layout]);
     if (key !== planKey) { planKey = key; planNow = planFor(myId, on, room, layout); engine.setPlan(planNow); }
     engine.setLevel(levelGains(on, room, !!planNow)[myId] ?? 1);
   }
@@ -236,8 +238,8 @@ function applyLive() {
   if (l.epoch && l.sampleRate && l.epoch !== liveEpoch && l.line) { liveEpoch = l.epoch; engine.startLive({ epoch: l.epoch, sampleRate: l.sampleRate, channels: l.channels || 2, layout: l.layout || 'stereo' }); }
   if (liveEpoch) engine.setLiveLine(l.line?.epoch === liveEpoch && !hushed() ? l.line : null);
 }
-/** Silence for a measurement, or while somebody walks from speaker to speaker. */
-const hushed = () => !!(state.calib?.running || state.calib?.walk);
+/** Silence for a measurement. */
+const hushed = () => !!state.calib?.running;
 function stopCapture() { const c = capture; capture = null; c?.cap.stop(); }
 async function shareTab({ picture = false } = {}) {
   const c = { cap: new TabCapture(), running: false };
@@ -339,7 +341,7 @@ function duration() {
 function sendStatus() {
   if (!state) return;
   const f = v => num(v) ? v : null;
-  send({ t: 'status', rtt: f(clock.rtt), errMs: f(engine.errMs), playing: liveOn() ? state.live.status === 'playing' && !!state.live.line : state.transport.state === 'playing' && loadedId === state.transport.trackId, underruns: engine.liveStats?.underruns ?? 0, liveBufferedMs: f(engine.liveStats?.bufferedMs), outMs: f(engine.outputMs), audio: engine.running || myRole() === 'remote' ? 'ok' : 'blocked', sounding: !!engine.sounding, micOk, duration: loadedId ? engine.duration || null : null, clockErr: f(clock.errorBound), trackId: loadedId });
+  send({ t: 'status', rtt: f(clock.rtt), errMs: f(engine.errMs), playing: liveOn() ? state.live.status === 'playing' && !!state.live.line : state.transport.state === 'playing' && loadedId === state.transport.trackId, underruns: engine.liveStats?.underruns ?? 0, liveBufferedMs: f(engine.liveStats?.bufferedMs), outMs: f(engine.outputMs), audio: engine.running || myRole() === 'remote' ? 'ok' : 'blocked', sounding: !!engine.sounding, micOk, thin: SMALL, duration: loadedId ? engine.duration || null : null, clockErr: f(clock.errorBound), trackId: loadedId });
 }
 setInterval(() => { if (joined) sendStatus(); }, 1000);
 
@@ -440,7 +442,8 @@ function render() {
   const v = view();
   const ear = earOf(v.devices), playing = v.devices.filter(d => d.role === 'speaker');
   renderRole(v);
-  map.update({ devices: playing, room: soundRoom(v.room), myId, chirpId: chirper()?.id, earName: ear ? `${ear.name} listens here` : '' });
+  const goals = renderBest(v, ear);
+  map.update({ devices: playing, room: soundRoom(v.room), myId, chirpId: chirper()?.id, earName: ear ? `${ear.name} listens here` : '', goals });
   panel.update({ state, ...v, devices: playing, myId });
   renderEar(v, ear);
   const m = state.movie, sounding = musicLive() ? !!state.live.line && state.live.now?.playing !== false : !!(m?.playing || state.transport.state === 'playing');
@@ -453,10 +456,51 @@ function render() {
   $('outdated').hidden = !old; $('outBtn').hidden = old !== 'button';
   setText($('outText'), old === 'button' ? 'RoomSync was updated. Restart it to use the new version.' : 'The host MacBook still runs the old RoomSync. Close its Terminal window and double-click start.command.');
   $('matchLevels').checked = v.room.matchLevels !== false;
+  for (const n of document.querySelectorAll('.master')) {
+    const input = n.querySelector('input'), all = Math.round((v.room.volume ?? 1) * 100);
+    n.hidden = !num(state.room.volume); // a host of before this slider
+    if (!input.dataset.held && +input.value !== all) input.value = all;
+    setText(n.querySelector('output'), (input.dataset.held ? input.value : all) + '%');
+  }
   for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === v.room.mode;
   setInput($('roomW'), v.room.w); setInput($('roomH'), v.room.h);
   renderPair(v); renderDevices(v); renderTracks(); renderLive(); renderPlayer(); renderCalib(v); renderEchoes(v);
 }
+/* where the devices sound best, seen from the listening spot */
+let bestOn = false, best = null;
+function renderBest({ devices, room }, ear) {
+  setAttr($('bestBtn'), 'aria-expanded', bestOn); $('best').hidden = !bestOn; setAttr($('best').parentElement, 'data-best', bestOn);
+  if (!bestOn) return [];
+  const all = onlineOf(devices), key = JSON.stringify([room.w, room.h, room.listen, room.facing, room.scene, all.map(d => d.id).sort()]);
+  // Who goes where stays as it is while you drag the devices there.
+  if (best?.key !== key) best = { key, ...bestPlaces(all.map(d => ({ id: d.id, x: +d.x || 0, y: +d.y || 0 })), room) };
+  const enough = all.length > 1, running = !!(calibRun || state.calib?.running), busy = running || !enough, m = v => `${v.toFixed(1)} m`;
+  setText($('bestSay'), !enough ? 'You need at least two devices that play.' : `Drag the ${ear ? 'phone' : 'chair'} to where you sit and turn its arrow to where you look. Then put each device in its ring.`);
+  const places = enough ? best.places : [], list = JSON.stringify([places.map(p => [p.id, all.find(d => d.id === p.id)]), room.w, room.h]);
+  if ($('bestList').dataset.key !== list) {
+    $('bestList').dataset.key = list;
+    $('bestList').replaceChildren(...places.map(p => {
+      const d = all.find(x => x.id === p.id), off = Math.hypot(d.x - p.x, d.y - p.y), li = mk('li', off < .25 ? 'there' : ''), left = p.x <= room.w / 2, top = p.y <= room.h / 2;
+      li.title = `${m(left ? p.x : room.w - p.x)} from the ${left ? 'left' : 'right'} wall, ${m(top ? p.y : room.h - p.y)} from the ${top ? 'top' : 'bottom'} wall`;
+      li.append(mk('b', '', d.name), mk('small', '', `${side(p.angle)[0].toUpperCase()}${side(p.angle).slice(1)}, ${m(p.d)}`));
+      return li;
+    }));
+  }
+  $('bestGo').hidden = !enough; $('bestGo').disabled = busy;
+  setText($('bestGo'), ear ? 'They are in place: tune now' : 'They are in place');
+  setText($('bestHint'), !enough ? '' : `${best.squeezed ? 'The spot is close to a wall, so not every place is ideal. ' : ''}${ear ? `${ear.name} then measures them all. Keep the room quiet.` : 'To tune from there too, put a phone without a speaker on it and set that to “Listening spot”.'}`);
+  return places.map(p => ({ id: p.id, x: p.x, y: p.y }));
+}
+function placesDone() {
+  if (!best || !state) return;
+  for (const p of best.places) patchDevice(p.id, { x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
+  patchRoom({ mode: 'spot' });
+  const ear = earOf(state.devices);
+  if (!ear) { toast('The map is right now. Put a phone on the listening spot, or press “Tune the room”.', 9000); return; }
+  bestOn = false; best = null; scheduleRender();
+  setTimeout(() => send({ t: 'calib', action: 'start' }), 400); // after the new places have arrived
+}
+
 /* what this device does */
 let toldLoud = null, shownRole = null;
 function renderRole({ devices }) {
@@ -723,66 +767,35 @@ function chirper() {
 }
 function renderCalibProgress() {
   const k = slotNow(), total = calibRun.order.length * calibRun.rounds, d = chirper();
-  if (calibRun.near) {
-    const who = state.devices.find(x => x.id === calibRun.order[0])?.name || 'the speaker', wide = !!calibRun.radius, at = (clock.toShared(performance.now()) - calibRun.t0) / calibRun.slotMs / total;
-    $('calBar').value = Math.max(0, Math.min(1, wide ? at * .6 : state.devices.find(x => x.id === calibRun.order[0])?.ext ? .6 + at * .4 : at));
-    setText($('calNow'), `Hold ${calibRun.record.includes(myId) ? 'this device' : state.devices.find(x => x.id === calibRun.record[0])?.name || 'it'} still next to ${who}. ${wide ? 'Listening…' : 'Almost done…'}`);
-    return;
-  }
   $('calBar').value = Math.max(0, Math.min(1, (k + 1) / total));
-  setText($('calNow'), k < 0 ? 'Quiet, please. Starting…' : d ? `${d.id === myId ? 'This laptop' : d.name} is chirping (${k + 1} of ${total})` : 'Working out the result…');
+  setText($('calNow'), k < 0 ? 'Quiet, please. Starting…' : d ? `${d.id === myId ? 'This device' : d.name} is chirping (${k + 1} of ${total})` : 'Working out the result…');
   if (k !== lastSlot) { lastSlot = k; scheduleRender(); }
 }
 function renderCalib({ devices }) {
-  const speakers = onlineOf(devices), ear = earOf(devices), on = ear ? [ear, ...speakers.filter(d => !d.ext)] : speakers, running = !!(calibRun || state.calib?.running);
-  renderNear(speakers, ear, running);
+  const speakers = onlineOf(devices), ear = earOf(devices), running = !!(calibRun || state.calib?.running);
   $('calSetup').hidden = running; $('calRun').hidden = !running;
   if (running && !calibRun) setText($('calNow'), 'Measuring…');
-  const has = d => d.id === myId ? micOk : !!d.status?.micOk, missing = on.filter(d => !has(d));
+  const has = d => d.id === myId ? micOk : !!d.status?.micOk, own = speakers.filter(d => !d.ext), thin = d => d.id === myId ? SMALL : !!d.status?.thin;
+  // Who listens, as in startCalib: laptops, and the device on the listening spot. Phones only if there is nobody else.
+  const laptops = own.filter(d => !thin(d)), on = ear ? [ear, ...laptops] : laptops.some(has) ? laptops : own, ready = on.filter(has);
   const key = JSON.stringify(on.map(d => [d.id, d.name, has(d)]));
   if (key !== $('micList').dataset.key) {
     $('micList').dataset.key = key;
-    $('micList').replaceChildren(...on.map(d => { const li = mk('li'); li.append(mk('span', '', d.name + (d.id === myId ? ' (this laptop)' : '')), mk('span', has(d) ? '' : 'no', has(d) ? 'Mic ready' : 'Mic not allowed')); return li; }));
+    $('micList').replaceChildren(...on.map(d => { const li = mk('li'); li.append(mk('span', '', d.name + (d.id === myId ? ' (this device)' : '')), mk('span', has(d) ? '' : 'no', has(d) ? 'Listens' : 'Mic not allowed')); return li; }));
   }
-  $('micBtn').hidden = micOk;
-  // With a device on the listening spot only its microphone is a must; the others' tell where everything stands.
-  $('calStart').disabled = speakers.length < 2 || (ear ? missing.includes(ear) : missing.length > 0);
-  setText($('calStart'), ear ? 'Tune to the listening spot' : 'Start measuring');
-  $('calCheck').hidden = !ear; $('calCheck').disabled = $('calStart').disabled;
-  setText($('calWhy'), speakers.length >= 2 && ear && !missing.includes(ear) && missing.length ? `Ready. Allow the mic on ${names(missing.map(d => d.name))} too, then ${ear.name} is also found on the map.` : speakers.length < 2 ? 'You need at least two laptops.' : missing.length ? `Still missing: ${names(missing.map(d => d.name))}.` : 'All mics are ready. Music will pause while it measures.');
+  $('micBtn').hidden = micOk || !on.some(d => d.id === myId);
+  const why = state.outdated ? 'RoomSync was updated. Restart it first.' : speakers.length < 2 ? 'You need at least two devices that play.' : ear && !has(ear) ? `Allow the microphone on ${ear.name} first.` : !on.length ? 'Nothing here can listen. Set one more phone or laptop to “Listening spot” first.' : !ready.length ? `Allow the microphone on ${on.length > 1 ? 'one of these' : on[0].name} first.` : '';
+  $('calStart').disabled = !!why;
+  setText($('calWhy'), why || (ear || speakers.length === ready.length ? 'Ready. The music pauses while it measures.' : 'Ready. Put every device on the map where it stands first. The music pauses while it measures.'));
   const last = state.calib?.last;
   $('calLast').classList.toggle('error', !!last && !last.ok);
-  if (!last) { setText($('calLast'), 'Not measured yet. Do this once the laptops are in place.'); return; }
+  if (!last) { setText($('calLast'), 'Not measured yet. Do this once everything is in place.'); return; }
   const when = new Date(last.when), q = last.quality;
   const at = +when > 1e12 ? when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ': ' : '';
   const qText = typeof q === 'string' && q ? ` Quality: ${q}.` : num(q) ? ` Quality: ${q <= 1 ? Math.round(q * 100) + '%' : q.toFixed(1)}.` : '';
   setText($('calLast'), `${at}${last.message || (last.ok ? 'Measured.' : 'The measurement failed.')}${qText}`);
 }
 
-/** Speakers that are not in the device itself: one microphone goes from speaker to speaker. */
-function renderNear(speakers, ear, running) {
-  const on = !ear && speakers.some(d => d.ext), walk = !!state.calib?.walk;
-  setAttr($('calBody'), 'data-near', on);
-  $('near').hidden = !on;
-  if (!walk && walking) { walking = false; if (!iListen()) calibrator.release(); }
-  if (!on) return;
-  if (walk) walking = true;
-  const last = state.calib?.last, key = JSON.stringify([speakers.map(d => [d.id, d.name, d.ext, d.tuned]), walk]);
-  if (key !== $('nearList').dataset.key) {
-    $('nearList').dataset.key = key;
-    $('nearList').replaceChildren(...speakers.map(d => {
-      const li = mk('li'), text = mk('span', '', d.name), b = mk('button', 'btn', d.tuned ? 'Again' : 'Measure'), mine = d.id === myId, own = mine && (!d.ext || PHONE || IPAD);
-      // An iPhone that opens its microphone may send its sound another way, so it cannot judge its own speaker.
-      text.append(mk('small', d.tuned ? 'ok' : '', mine && !d.ext ? 'Is measured along with the first one' : own ? 'Use another device for this one' : d.tuned ? 'Measured' : 'Not measured yet'));
-      b.type = 'button'; b.hidden = own; b.setAttribute('aria-label', `${b.textContent}: ${d.name}`); b.onclick = () => measureNear(d.id);
-      li.append(text, b); return li;
-    }));
-  }
-  setText($('nearSay'), walk && last ? last.message : speakers.length < 2 ? 'You need at least two devices that play.' : '');
-  $('nearSay').classList.toggle('error', walk && !!last && !last.ok);
-  $('nearDone').hidden = !walk; setAttr($('near'), 'data-walk', walk);
-}
-let walking = false;
 const micAnswer = async () => { try { return (await navigator.permissions.query({ name: 'microphone' })).state; } catch { return null; } };
 async function openMic(keep = iListen()) {
   try { micOk = !!(await calibrator.enableMic()); } catch (e) { console.error(e); micOk = false; }
@@ -806,36 +819,18 @@ async function askMic() {
     } else if (!await openMic() && calibrator.refused) toast('Without the microphone this device cannot help to tune the room. You can still allow it later under “Tune the room”.', 7000);
   } catch (e) { console.error(e); } finally { asking = false; }
 }
-async function measureNear(id) {
-  engine.start().catch(noSound); keepAwake();
-  await openMic(true);
-  if (!micOk) { toast(calibrator.error || 'The microphone could not be opened.', 9000); return; }
-  send({ t: 'calib', action: 'near', id });
-}
-
-/** How the laptops arrive at the device on the listening spot, first one = 0. */
-function fillSpot(list, devices) {
-  const late = state.calib?.last?.spot?.late || {}, rows = Object.entries(late).sort((a, b) => a[1] - b[1]);
-  const key = JSON.stringify(rows.map(([id, v]) => [devices.find(d => d.id === id)?.name, v]));
-  if (list.dataset.key === key) return;
-  list.dataset.key = key;
-  list.replaceChildren(...rows.map(([id, v], i) => { const li = mk('li'); li.append(mk('span', '', devices.find(d => d.id === id)?.name || 'A laptop'), mk('span', '', i ? `+${v.toFixed(2)} ms` : 'first')); return li; }));
-}
 function renderEar({ devices }, ear) {
-  fillSpot($('spotList'), devices); fillSpot($('earList'), devices);
   const mine = !!ear && ear.id === myId;
   $('ear').hidden = !mine;
   if (!mine) return;
-  const speakers = onlineOf(devices), quiet = speakers.filter(d => !d.ext && !d.status?.micOk), running = !!(calibRun || state.calib?.running), last = state.calib?.last;
+  const speakers = onlineOf(devices), running = !!(calibRun || state.calib?.running), last = state.calib?.last;
   $('earMic').hidden = micOk;
-  $('earTune').disabled = $('earCheck').disabled = !micOk || speakers.length < 2 || running;
+  $('earTune').disabled = !!state.outdated || !micOk || speakers.length < 2 || running;
   const problem = !ws || ws.readyState !== WebSocket.OPEN ? 'Connection lost. Reconnecting…' : !engine.running ? 'This page was paused. Tap anywhere to go on.' : '';
-  if (problem) $('earTune').disabled = $('earCheck').disabled = true;
-  setText($('earNow'), problem || (running ? (state.calib?.step > 2 ? 'One last measurement to be sure. Keep quiet…' : state.calib?.checking ? 'Step 2 of 2: checking the result. Keep quiet…' : 'Step 1 of 2: listening to the laptops. Keep quiet…') : !micOk ? 'First allow the microphone.' : last ? (last.ok ? shortResult(last.message).replace(/^In tune\. /, '') : last.message) : 'Ready.'));
+  if (problem) $('earTune').disabled = true;
+  setText($('earNow'), problem || (running ? 'Listening…' : !micOk ? 'First allow the microphone.' : last ? last.message : 'Ready.'));
   $('earNow').classList.toggle('error', !running && micOk && !!last && !last.ok);
-  setText($('earHint'), speakers.length < 2 ? 'At least two laptops must be in the room.'
-    : quiet.length > speakers.length - 3 && quiet.length ? `To place everything on the map as well, allow the mic on ${names(quiet.map(d => d.name))} (under “Tune the room” on each).`
-    : 'All laptops can listen too, so everything is placed on the map. Moved something? Tune again.');
+  setText($('earHint'), speakers.length < 2 ? 'At least two devices must play in the room.' : 'Moved something? Tune again.');
   if (awakeFailed) $('earHint').textContent += ' Keep the screen on while it measures.';
 }
 
@@ -871,6 +866,7 @@ function renderEchoes({ devices }) {
   $('echoNotes').replaceChildren(...notes.map(n => mk('li', '', String(n))));
 }
 
+const endRun = () => { calibrator.cancel(); calibRun = null; }; // stopped halfway: no more chirps
 async function runCalibration(m) {
   calibRun = m; lastSlot = null; openCalib(true); scheduleRender();
   const rec = (m.record || m.order).includes(myId); // those that are not asked to record only play their chirps
@@ -878,24 +874,18 @@ async function runCalibration(m) {
   // A chirp must be heard even if this laptop is muted.
   if (muted && !iListen()) engine.mute(false);
   let slots = [];
-  if (!rec && !m.order.includes(myId)) { if (!m.near) calibRun = null; return; }
-  try { slots = await calibrator.run(m, myId, { listen: rec && micOk, keep: iListen() || !!m.near, far: !!state.devices.find(d => d.id === myId)?.ext }); }
+  if (!rec && !m.order.includes(myId)) { calibRun = null; return; }
+  try { slots = await calibrator.run(m, myId, { listen: rec && micOk, keep: iListen(), far: !!state.devices.find(d => d.id === myId)?.ext }); }
   catch (e) { console.error(e); toast('This laptop could not record the chirps. Allow its mic again, then start again.'); }
   applyMute();
   if (rec && !slots?.length && calibrator.error) toast(calibrator.error, 9000);
-  if (rec && calibRun?.runId === m.runId) send({ t: 'calibResult', runId: m.runId, slots: slots || [], key: calibrator.session });
-}
-/** What matters most of a good result; the whole text stays under "Last result". */
-function shortResult(text) {
-  const parts = text.match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]+/g)?.map(p => p.trim()) || [text];
-  const keep = parts.filter(p => /much quieter|arrive within|averaged/.test(p));
-  return keep.length ? `In tune. ${keep.join(' ')}` : parts[0];
+  if (rec && calibRun?.runId === m.runId) send({ t: 'calibResult', runId: m.runId, slots: slots || [] });
 }
 function finishCalibration(m) {
   if (calibRun && m.runId && m.runId !== calibRun.runId) return;
-  calibRun = null; openCalib(m.walk || !m.ok);
+  endRun(); openCalib(!m.ok);
   scheduleRender();
-  if (m.message && !iListen() && !m.walk) toast(m.ok ? shortResult(m.message) : m.message, m.ok ? 6000 : 12000); // the listening device shows it on its own page
+  if (m.message && !iListen()) toast(m.message, m.ok ? 6000 : 12000); // the listening device shows it on its own page
 }
 
 /* ---------- events ---------- */
@@ -914,6 +904,13 @@ function wire() {
   });
   panel = new ScenePanel({ app: $('app'), map }, { send, patchRoom, sharedNow, engine, getState: () => state, openScreen, shareTab });
   paintRamp($('ramp'));
+  for (const input of document.querySelectorAll('.master input')) {
+    input.oninput = () => { input.dataset.held = 1; patchRoom({ volume: input.value / 100 }, true); };
+    input.onchange = () => { delete input.dataset.held; patchRoom({ volume: input.value / 100 }); };
+  }
+  $('bestBtn').onclick = () => { bestOn = !bestOn; best = null; scheduleRender(); };
+  $('bestClose').onclick = () => { bestOn = false; scheduleRender(); };
+  $('bestGo').onclick = placesDone;
   $('modes').addEventListener('change', e => patchRoom({ mode: e.target.value }));
   for (const [id, f] of [['roomW', 'w'], ['roomH', 'h']]) {
     const n = $(id);
@@ -959,7 +956,6 @@ function wire() {
     $('micBtn').disabled = false;
     if (!micOk) toast(calibrator.error || 'The browser blocked the mic. Click the icon beside the address, allow the microphone, then press the button again.', 9000);
   };
-  $('calCheck').onclick = $('earCheck').onclick = () => send({ t: 'calib', action: 'check' });
   $('earTune').onclick = () => { keepAwake(); send({ t: 'calib', action: 'start' }); };
   $('earMic').onclick = () => { keepAwake(); engine.start(); $('micBtn').onclick(); };
   $('ear').addEventListener('pointerdown', () => { if (!engine.running) engine.start(); });
@@ -971,9 +967,8 @@ function wire() {
   $('mapLeft').onclick = () => layout({ turn: -15 }); $('mapRight').onclick = () => layout({ turn: 15 }); $('mapMirror').onclick = () => layout({ mirror: true });
   $('outBtn').onclick = () => { send({ t: 'restart' }); $('outBtn').disabled = true; setTimeout(() => { $('outBtn').disabled = false; }, 8000); };
   $('matchLevels').onchange = e => patchRoom({ matchLevels: e.target.checked });
-  $('nearDone').onclick = () => { send({ t: 'calib', action: 'done' }); openCalib(false); };
   $('calStart').onclick = () => send({ t: 'calib', action: 'start' });
-  $('calCancel').onclick = () => { send({ t: 'calib', action: 'cancel' }); calibRun = null; scheduleRender(); };
+  $('calCancel').onclick = () => { send({ t: 'calib', action: 'cancel' }); endRun(); scheduleRender(); };
 }
 
 /* ---------- join ---------- */
